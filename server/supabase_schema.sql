@@ -111,12 +111,34 @@ CREATE TABLE IF NOT EXISTS public.user_ai_usages (
 
 CREATE INDEX IF NOT EXISTS idx_user_ai_usages_user_period ON public.user_ai_usages(user_id, period);
 
--- 8. GRANT FULL ACCESS TO API ROLES
-GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated, service_role;
+-- PerfLens authenticates users in Express. Only the API's service role
+-- should access these tables. Keep changes local to this application.
+BEGIN;
+GRANT USAGE ON SCHEMA public TO service_role;
+REVOKE ALL ON TABLE
+  public.users,
+  public.projects,
+  public.reports,
+  public.saved_comparisons,
+  public.user_ai_configs,
+  public.user_ai_usages
+  FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.users,
+  public.projects,
+  public.reports,
+  public.saved_comparisons,
+  public.user_ai_configs,
+  public.user_ai_usages
+  TO service_role;
 
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO anon, authenticated, service_role;
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.saved_comparisons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_ai_configs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_ai_usages ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_reports_owner_history
+  ON public.reports(owner_id, created_at DESC, id DESC);
+NOTIFY pgrst, 'reload schema';
+COMMIT;

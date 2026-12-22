@@ -1,3 +1,4 @@
+import { projectReports } from '../utils/reportHistory';
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Plus, ArrowUpRight } from 'lucide-react';
@@ -9,7 +10,8 @@ export const Projects: React.FC = () => {
   const [newProjUrls, setNewProjUrls] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
 
-  const handleCreateProject = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProjName.trim()) {
       addToast('Please enter a project title.', 'error');
@@ -20,21 +22,18 @@ export const Projects: React.FC = () => {
       .map((url) => url.trim())
       .filter((url) => url.length > 0);
     
-    addProject(newProjName.trim(), urls);
+    if (saving) return;
+    setSaving(true);
+    const saved = await addProject(newProjName.trim(), urls);
+    setSaving(false);
+    if (!saved) return;
     setNewProjName('');
     setNewProjUrls('');
     setShowAddForm(false);
   };
 
   const matchingReports = activeProject
-    ? reports
-        .filter((r) =>
-          activeProject.websites?.some((w) =>
-            r.url.toLowerCase().includes(w.replace(/^(https?:\/\/)?(www\.)?/, '').toLowerCase())
-          )
-        )
-        .slice()
-        .reverse()
+    ? projectReports(reports, activeProject.websites).reverse()
     : [];
 
   const projectHistoryData = matchingReports.map((r, idx) => ({
@@ -96,7 +95,7 @@ export const Projects: React.FC = () => {
             />
           </div>
           <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-            <button type="submit" className="btn btn-primary btn-sm">Create project</button>
+            <button type="submit" disabled={saving} className="btn btn-primary btn-sm">Create project</button>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -109,7 +108,7 @@ export const Projects: React.FC = () => {
       )}
 
       {/* Projects Grid Layout */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 320px) minmax(0, 1fr)', gap: '20px', alignItems: 'start' }}>
+      <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 320px) minmax(0, 1fr)', gap: '20px', alignItems: 'start' }}>
         {/* Project List */}
         <div className="gh-box" style={{ padding: 0 }}>
           <div className="gh-box-header">

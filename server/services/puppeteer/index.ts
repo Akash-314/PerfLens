@@ -18,8 +18,10 @@ import { analyzeAccessibility } from '../accessibilityAnalyzer/index.js';
  * @param {string} url - Normalized URL target
  * @returns {Promise<PuppeteerScanResult>} - Structured inspection metrics
  */
-export const analyzeWebsiteWithPuppeteer = async (url: string): Promise<PuppeteerScanResult> => {
+export const analyzeWebsiteWithPuppeteer = async (url: string, device: "mobile" | "desktop" = "desktop"): Promise<PuppeteerScanResult> => {
   const errors: string[] = [];
+  const mobile = device === 'mobile';
+  const viewport = mobile ? { width: 360, height: 640 } : { width: 1920, height: 1080 };
 
   // Prevent server side request forgery patterns
   if (!validateUrlForSsrf(url)) {
@@ -31,7 +33,7 @@ export const analyzeWebsiteWithPuppeteer = async (url: string): Promise<Puppetee
         redirectUrl: '',
         metaDescription: '',
         language: '',
-        viewport: { width: 1366, height: 768 },
+        viewport,
         htmlSizeKb: 0,
         domNodesCount: 0,
         faviconUrl: '',
@@ -80,9 +82,14 @@ export const analyzeWebsiteWithPuppeteer = async (url: string): Promise<Puppetee
     page = await browser.newPage();
 
     // Set standard browser profiles
-    await page.setViewport({ width: 1366, height: 768 });
-    await page.setUserAgent(
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+    await page.setViewport({ ...viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 3 : 1 });
+    if (mobile) {
+      await page.emulateNetworkConditions({ download: 1_600_000 / 8, upload: 750_000 / 8, latency: 150 });
+      await page.emulateCPUThrottling(4);
+    }
+    await page.setUserAgent(mobile
+      ? 'Mozilla/5.0 (Linux; Android 10; Moto G (4)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36'
+      : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
     );
 
     // Register paint and vitals observers before starting navigation
@@ -110,7 +117,9 @@ export const analyzeWebsiteWithPuppeteer = async (url: string): Promise<Puppetee
     // Execute parallel scrapers on loaded DOM context
     const metadata = await extractMetadata(page, url);
     const timingsData = await extractTimings(page);
-    const screenshots = await captureScreenshots(page);
+    const screenshots = process.env.NODE_ENV === 'production'
+      ? { fullPagePath: '', viewportPath: '' }
+      : await captureScreenshots(page);
 
     const domStylesheets = await page.evaluate(() => {
       return Array.from(document.querySelectorAll('link[rel*="stylesheet"], link[rel="preload"][as="style"], style')).map(el => {
@@ -362,7 +371,7 @@ export const analyzeWebsiteWithPuppeteer = async (url: string): Promise<Puppetee
         redirectUrl: url,
         metaDescription: '',
         language: 'en',
-        viewport: { width: 1366, height: 768 },
+        viewport,
         htmlSizeKb: 0,
         domNodesCount: 0,
         faviconUrl: '/favicon.ico',

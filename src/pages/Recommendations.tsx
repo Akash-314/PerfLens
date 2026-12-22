@@ -4,8 +4,8 @@ import { Search, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { HumanizedRecommendationCard } from '../components/HumanizedRecommendationCard';
 
 export const Recommendations: React.FC = () => {
-  const { reports, setCurrentTab } = useApp();
-  const [selectedScanFilter, setSelectedScanFilter] = useState<string>('all');
+  const { reports, currentReport, setCurrentTab } = useApp();
+  const [selectedScanFilter, setSelectedScanFilter] = useState<string>(currentReport?.id ?? 'all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'performance' | 'accessibility' | 'seo' | 'images' | 'js'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,7 +63,7 @@ export const Recommendations: React.FC = () => {
           <p style={{ fontSize: '14px', color: 'var(--color-fg-muted)', marginTop: '4px' }}>
             {selectedReport
               ? `Recommended speed, accessibility, and SEO improvements for ${selectedReport.url.replace(/^https?:\/\//, '')}.`
-              : `Found ${scopedRecommendations.length} potential improvements across ${reports.length} monitored websites.`}
+              : `Found ${scopedRecommendations.length} potential improvements across ${reports.length} scans.`}
           </p>
         </div>
 
@@ -97,10 +97,10 @@ export const Recommendations: React.FC = () => {
                 onChange={(e) => setSelectedScanFilter(e.target.value)}
                 style={{ height: '32px', fontSize: '12.5px', maxWidth: '220px' }}
               >
-                <option value="all">All websites ({reports.length})</option>
+                <option value="all">All scans ({reports.length})</option>
                 {reports.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.url.replace(/^https?:\/\//, '')}
+                    {r.url} · {r.timestamp} · {r.device ?? 'Unknown device'}
                   </option>
                 ))}
               </select>

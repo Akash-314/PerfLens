@@ -1,3 +1,4 @@
+import { scanStatus } from '../services/analysis/index.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ScanConcurrencyLimiter } from '../services/puppeteer/concurrency.js';
 import { cleanOldScreenshots } from '../services/puppeteer/screenshots.js';
@@ -97,11 +98,15 @@ describe('TASK-020: Reliability and Concurrency Protection', () => {
   });
 
   describe('Analyzer Isolation and Fault Tolerance', () => {
-    it('produces a valid consolidated report even if PageSpeed is disabled/offline', async () => {
-      const report = await ReportGenerator.generate('https://example.com', 'test-user', false);
+    it.each(['desktop', 'mobile'] as const)('produces a valid %s report with PageSpeed disabled', async device => {
+      const report = await ReportGenerator.generate('https://example.com', 'test-user', false, device);
 
       expect(report).toBeDefined();
-      expect(report.url).toBe('example.com');
+      expect(report.url).toBe('https://example.com');
+      expect(report.metadata).toMatchObject({
+        device, includePageSpeed: false,
+        viewport: device === 'mobile' ? { width: 360, height: 640 } : { width: 1920, height: 1080 }
+      });
       expect(typeof report.scores?.overall).toBe('number');
       expect(report.scores.overall).toBeGreaterThanOrEqual(0);
       expect(report.scores.overall).toBeLessThanOrEqual(100);
@@ -117,5 +122,18 @@ describe('TASK-020: Reliability and Concurrency Protection', () => {
       // Analysis sources reflect puppeteer runtime
       expect(report.analysisSources?.puppeteerRuntime).toBe(true);
     }, 45000);
+  });
+});
+
+describe('scan completeness', () => {
+  it.each([
+    [true, false, false, 'success'],
+    [true, true, true, 'success'],
+    [true, false, true, 'partial_success'],
+    [false, true, true, 'partial_success'],
+    [false, false, true, 'failed'],
+    [false, false, false, 'failed']
+  ] as const)('browser %s, PageSpeed %s, requested %s yields %s', (browser, pageSpeed, requested, expected) => {
+    expect(scanStatus(browser, pageSpeed, requested)).toBe(expected);
   });
 });

@@ -6,13 +6,13 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-  const { isAuthenticated, authLoading, setCurrentTab } = useApp();
+  const { isAuthenticated, authLoading, setCurrentTab, error } = useApp();
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
+    if (!error && !authLoading && !isAuthenticated) {
       setCurrentTab('login');
     }
-  }, [isAuthenticated, authLoading, setCurrentTab]);
+  }, [isAuthenticated, authLoading, setCurrentTab, error]);
 
   if (authLoading) {
     return (

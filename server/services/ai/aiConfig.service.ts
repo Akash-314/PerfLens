@@ -63,7 +63,9 @@ export class AIConfigService {
           .eq('user_id', userId)
           .maybeSingle();
 
-        if (!error && data) {
+        if (error) {
+          console.warn('[AI Config]: Failed reading user_ai_configs from Supabase.', error.message);
+        } else if (data) {
           return {
             id: data.id,
             userId: data.user_id,
@@ -152,7 +154,7 @@ export class AIConfigService {
     // Persist to Supabase if available
     if (!this.useInMemoryOnly && isSupabaseConfigured()) {
       try {
-        await supabase
+        const { error } = await supabase
           .from('user_ai_configs')
           .upsert({
             user_id: userId,
@@ -164,6 +166,9 @@ export class AIConfigService {
             configured_at: encryptedKey ? now : null,
             updated_at: now
           }, { onConflict: 'user_id' });
+        if (error) {
+          console.warn('[AI Config]: Failed persisting user_ai_configs to Supabase, stored in memory.', error.message);
+        }
       } catch (err) {
         console.warn('[AI Config]: Failed persisting to Supabase, stored in memory.', (err as any).message);
       }
@@ -194,7 +199,7 @@ export class AIConfigService {
 
     if (!this.useInMemoryOnly && isSupabaseConfigured()) {
       try {
-        await supabase
+        const { error } = await supabase
           .from('user_ai_configs')
           .update({
             encrypted_api_key: null,
@@ -202,6 +207,9 @@ export class AIConfigService {
             updated_at: now
           })
           .eq('user_id', userId);
+        if (error) {
+          console.warn('[AI Config]: Failed removing API key from Supabase, updated in memory.', error.message);
+        }
       } catch {
         // Fallback handled
       }
@@ -228,7 +236,9 @@ export class AIConfigService {
           .eq('period', period)
           .maybeSingle();
 
-        if (!error && data) {
+        if (error) {
+          console.warn('[AI Quota]: Failed reading user_ai_usages from Supabase.', error.message);
+        } else if (data) {
           return {
             userId,
             period,
@@ -281,7 +291,7 @@ export class AIConfigService {
     // Supabase update
     if (!this.useInMemoryOnly && isSupabaseConfigured()) {
       try {
-        await supabase
+        const { error } = await supabase
           .from('user_ai_usages')
           .upsert({
             user_id: userId,
@@ -289,6 +299,9 @@ export class AIConfigService {
             managed_used: nextUsed,
             updated_at: now
           }, { onConflict: 'user_id,period' });
+        if (error) {
+          console.warn('[AI Quota]: Failed updating Supabase usage.', error.message);
+        }
       } catch (err) {
         console.warn('[AI Quota]: Failed updating Supabase usage.', (err as any).message);
       }

@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import { supabase, isSupabaseConfigured } from '../../config/supabase.js';
 import { validateReportId } from './helpers.js';
 
@@ -53,59 +52,34 @@ export const saveReport = async (
     duration: analysisResult.duration || 0
   };
 
-  if (!isSupabaseConfigured()) {
-    console.warn('[Report Service]: Supabase unconfigured. Returning ephemeral saved report.');
-    const id = crypto.randomUUID();
-    return {
-      _id: id,
-      id,
-      ...reportData,
-      createdAt: new Date().toISOString()
-    };
+  if (!isSupabaseConfigured()) throw new Error('Report storage unavailable');
+
+  const { data: report, error } = await supabase
+    .from('reports')
+    .insert(reportData)
+    .select('*')
+    .single();
+
+  if (error || !report) {
+    throw new Error(error?.message || 'Failed to save report in Supabase');
   }
 
-  try {
-    const { data: report, error } = await supabase
-      .from('reports')
-      .insert(reportData)
-      .select('*')
-      .single();
-
-    if (error || !report) {
-      throw new Error(error?.message || 'Failed to save report in Supabase');
-    }
-
-    return {
-      ...report,
-      _id: report.id,
-      owner: report.owner_id,
-      pageSpeed: report.page_speed,
-      bundleAnalysis: report.bundle_analysis,
-      customAnalysis: report.custom_analysis,
-      analysisSources: report.analysis_sources,
-      scoreExplanation: report.scores?.explanation || analysisResult.scoreExplanation || null,
-      performanceScoreDetails: report.scores?.explanation || analysisResult.scoreExplanation || null,
-      createdAt: report.created_at,
-      created_at: report.created_at
-    };
-  } catch (err: any) {
-    console.warn(`[Report Service]: Supabase save failed (${err.message}). Returning ephemeral report.`);
-    const id = crypto.randomUUID();
-    return {
-      _id: id,
-      id,
-      ...reportData,
-      createdAt: new Date().toISOString()
-    };
-  }
+  return {
+    ...report,
+    _id: report.id,
+    owner: report.owner_id,
+    pageSpeed: report.page_speed,
+    bundleAnalysis: report.bundle_analysis,
+    customAnalysis: report.custom_analysis,
+    analysisSources: report.analysis_sources,
+    scoreExplanation: report.scores?.explanation || analysisResult.scoreExplanation || null,
+    performanceScoreDetails: report.scores?.explanation || analysisResult.scoreExplanation || null,
+    createdAt: report.created_at,
+    created_at: report.created_at
+  };
 };
 
-/**
- * Retrieves a report by ID, verifying user ownership.
- * @param reportId String ID / UUID of the report
- * @param userId User ID verifying ownership
- * @returns Report document
- */
+/** Retrieves a report by ID, verifying user ownership. */
 export const getReport = async (
   reportId: string,
   userId: string
@@ -157,36 +131,29 @@ export const getReportsByUser = async (
   }
 
   if (!isSupabaseConfigured()) {
-    return [];
+    throw new Error('Report storage is unavailable.');
   }
 
-  try {
-    const { data: reports, error } = await supabase
-      .from('reports')
-      .select('*')
-      .eq('owner_id', userId)
-      .order('created_at', { ascending: false });
+  const { data: reports, error } = await supabase
+    .from('reports')
+    .select('*')
+    .eq('owner_id', userId)
+    .order('created_at', { ascending: false });
 
-    if (error || !reports) {
-      return [];
-    }
-
-    return reports.map(r => ({
-      ...r,
-      _id: r.id,
-      owner: r.owner_id,
-      pageSpeed: r.page_speed,
-      bundleAnalysis: r.bundle_analysis,
-      customAnalysis: r.custom_analysis,
-      analysisSources: r.analysis_sources,
-      scoreExplanation: r.scores?.explanation || null,
-      performanceScoreDetails: r.scores?.explanation || null,
-      createdAt: r.created_at,
-      created_at: r.created_at
-    }));
-  } catch {
-    return [];
-  }
+  if (error || !reports) throw new Error('Could not retrieve report history.');
+  return reports.map(r => ({
+    ...r,
+    _id: r.id,
+    owner: r.owner_id,
+    pageSpeed: r.page_speed,
+    bundleAnalysis: r.bundle_analysis,
+    customAnalysis: r.custom_analysis,
+    analysisSources: r.analysis_sources,
+    scoreExplanation: r.scores?.explanation || null,
+    performanceScoreDetails: r.scores?.explanation || null,
+    createdAt: r.created_at,
+    created_at: r.created_at
+  }));
 };
 
 /**

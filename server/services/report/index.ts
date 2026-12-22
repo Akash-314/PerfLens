@@ -48,12 +48,17 @@ class PdfService {
         doc.fillColor(darkColor)
            .fontSize(18)
            .font('Helvetica-Bold')
-           .text(report.url, 50, 120);
+           .text(report.url, 50, 115, { width: 490, height: 24, ellipsis: true });
 
         doc.fillColor(grayColor)
            .fontSize(9)
            .font('Helvetica')
            .text(`Executed on: ${report.createdAt ? new Date(report.createdAt).toLocaleString() : new Date().toLocaleString()} • PerfLens Engine v${report.version || '2.0'}`, 50, 140);
+
+        const profile = report.metadata?.device ?? 'Device unknown';
+        const mode = report.metadata?.includePageSpeed === false ? 'Browser only' : 'Browser and PageSpeed requested';
+        const coverage = report.status === 'partial_success' ? 'Partial results' : '';
+        doc.text([profile, report.metadata?.device && mode, coverage].filter(Boolean).join('  |  '), 50, 154);
 
         // Core score cards grid
         doc.fillColor(darkColor)

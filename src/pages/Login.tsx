@@ -1,3 +1,4 @@
+import { supportEmail, termsUrl, privacyUrl } from '../config/contact';
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
@@ -60,7 +61,7 @@ export const Login: React.FC = () => {
         localStorage.removeItem('perflens_remembered_email');
       }
     } else {
-      setError('Authentication failed. Check your email and password.');
+      setError('Sign-in failed. Check the message and try again.');
     }
     setLoading(false);
   };
@@ -283,10 +284,9 @@ export const Login: React.FC = () => {
             marginTop: '16px'
           }}
         >
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('landing')}>Terms</span>
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('landing')}>Privacy</span>
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('support')}>Docs</span>
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('support')}>Contact PerfLens</span>
+          {termsUrl && <a href={termsUrl} target="_blank" rel="noopener noreferrer">Terms</a>}
+          {privacyUrl && <a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy</a>}
+          <a href={'mailto:' + supportEmail}>Contact PerfLens</a>
         </div>
       </div>
     </div>

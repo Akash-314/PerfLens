@@ -6,7 +6,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 // Validate Environment Variables
-validateEnv();
+if (process.env.NODE_ENV !== 'production') validateEnv();
 
 const PORT = process.env.PORT || 5001;
 

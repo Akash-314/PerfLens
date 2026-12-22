@@ -83,7 +83,7 @@ const CircularGauge: React.FC<{ score: number; label: string }> = ({ score, labe
 };
 
 export const ResultsPage: React.FC = () => {
-  const { currentReport, setCurrentTab, addToast, startAnalysis } = useApp();
+  const { currentReport, setCurrentTab, addToast, startAnalysis, copyReportLink, retrySave } = useApp();
   const [activeSubTab, setActiveSubTab] = useState('overview');
   const [expandedRecs, setExpandedRecs] = useState<Record<string, boolean>>({});
 
@@ -113,17 +113,12 @@ export const ResultsPage: React.FC = () => {
     { name: 'Third Party', value: currentReport.breakdown.thirdParty.sizeKb, color: '#F85149' }
   ];
 
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(window.location.href);
-    addToast('Report link copied to clipboard.', 'success');
-  };
-
   const handleExportPdf = async () => {
     try {
       addToast('Generating PDF report...', 'info');
       const token = localStorage.getItem('perflens_token');
 
-      if (token && currentReport.id) {
+      if (token && currentReport.id && currentReport.persisted !== false) {
         const res = await fetch(`${API_BASE}/reports/${currentReport.id}/pdf`, {
           headers: { Authorization: `Bearer ${token}` }
         });
@@ -149,7 +144,10 @@ export const ResultsPage: React.FC = () => {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ report: currentReport })
+        body: JSON.stringify({ report: {
+          ...currentReport, createdAt: currentReport.createdMs,
+          metadata: { device: currentReport.device, includePageSpeed: currentReport.includePageSpeed }
+        } })
       });
 
       if (res.ok) {
@@ -185,12 +183,16 @@ export const ResultsPage: React.FC = () => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <Globe size={18} style={{ color: 'var(--color-fg-muted)' }} />
+            <span className="badge">{currentReport.device ?? 'Device unknown'}</span>
+            {currentReport.includePageSpeed === false && <span className="badge">Browser only</span>}
+            {currentReport.status === 'partial_success' && <strong role="status">Partial report · Some measurements unavailable</strong>}
+            {currentReport.persisted === false && <strong role="alert">Unsaved · Export a PDF before leaving</strong>}
             <span style={{ color: 'var(--color-accent-fg)', fontSize: '18px', fontWeight: 600 }}>Websites</span>
             <span style={{ color: 'var(--color-fg-muted)' }}>/</span>
             <span style={{ color: 'var(--color-fg-default)', fontSize: '18px', fontWeight: 700 }}>
               {currentReport.url.replace(/^https?:\/\//, '')}
             </span>
-            <span className="badge" style={{ marginLeft: '4px' }}>Public</span>
+            <span className="badge" style={{ marginLeft: '4px' }}>{currentReport.persisted === false ? 'Session only' : 'Private'}</span>
             <span
               className={`badge ${
                 currentReport.scores.overall >= 90
@@ -209,15 +211,16 @@ export const ResultsPage: React.FC = () => {
               className="btn btn-secondary"
               onClick={() => {
                 addToast(`Re-checking ${currentReport.url}...`, 'info');
-                startAnalysis(currentReport.url);
+                startAnalysis(currentReport.url, currentReport.includePageSpeed, currentReport.device);
               }}
             >
               <RotateCw size={13} />
               <span>Re-check</span>
             </button>
-            <button className="btn btn-secondary" onClick={handleCopyLink}>
+            {currentReport.persisted === false && <button className="btn btn-primary" onClick={() => retrySave(currentReport)}>Retry save</button>}
+            <button className="btn btn-secondary" disabled={currentReport.persisted === false} onClick={() => copyReportLink(currentReport)}>
               <Share2 size={13} />
-              <span>Share</span>
+              <span>Copy private link</span>
             </button>
             <button className="btn btn-secondary" onClick={handleExportPdf}>
               <Download size={13} />
@@ -228,10 +231,10 @@ export const ResultsPage: React.FC = () => {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', fontSize: '12px', color: 'var(--color-fg-muted)', flexWrap: 'wrap' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--color-success-fg)', fontWeight: 600 }}>
-            <CheckCircle2 size={13} /> Scan complete
+            {currentReport.status === 'partial_success' ? 'Limited coverage' : <><CheckCircle2 size={13} /> Scan complete</>}
           </span>
           <span>•</span>
-          <span>{scoreCoach.summary}</span>
+          <span>{currentReport.status === 'partial_success' ? 'Check data availability before comparing scores.' : scoreCoach.summary}</span>
           <span>•</span>
           <span>Audited on {currentReport.timestamp}</span>
         </div>
@@ -368,7 +371,7 @@ export const ResultsPage: React.FC = () => {
               )}
 
               {/* Step 7: Core Web Vitals & Telemetry Verification sources */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }} className="grid-cols-2">
+              <div style={{ display: 'grid', gap: '24px' }} className="grid-cols-2">
                 {/* Core Web Vitals Card */}
                 <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <h3 style={{ fontSize: '15px', fontWeight: 600 }}>Google Core Web Vitals</h3>
@@ -414,15 +417,15 @@ export const ResultsPage: React.FC = () => {
                         {currentReport.analysisSources?.puppeteerRuntime ? '✓' : '✗'}
                       </span>
                       <span>Headless Puppeteer Crawler</span>
-                      <span className="metric-pill metric-score-green" style={{ marginLeft: 'auto', fontSize: '10px' }}>Active</span>
+                      <span className="metric-pill" style={{ marginLeft: 'auto', fontSize: '10px' }}>{currentReport.analysisSources?.puppeteerRuntime ? 'Completed' : 'Unavailable'}</span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
                       <span style={{ color: currentReport.pageSpeed ? 'var(--color-success)' : 'var(--color-muted)', fontWeight: 'bold' }}>
-                        {currentReport.pageSpeed ? '✓' : '✗'}
+                        {currentReport.pageSpeed ? '✓' : currentReport.includePageSpeed === false ? '—' : '✗'}
                       </span>
                       <span style={{ color: currentReport.pageSpeed ? 'var(--color-text-primary)' : 'var(--color-muted)' }}>Google Lighthouse Insights</span>
                       <span className={currentReport.pageSpeed ? "metric-pill metric-score-green" : "metric-pill"} style={{ marginLeft: 'auto', fontSize: '10px', backgroundColor: !currentReport.pageSpeed ? 'var(--color-surface-secondary)' : undefined }}>
-                        {currentReport.pageSpeed ? 'Linked' : 'Unavailable'}
+                        {currentReport.pageSpeed ? 'Linked' : currentReport.includePageSpeed === false ? 'Disabled' : 'Unavailable'}
                       </span>
                     </div>
 
@@ -430,7 +433,7 @@ export const ResultsPage: React.FC = () => {
                       {currentReport.pageSpeed ? (
                         <span style={{ color: 'var(--color-text-secondary)' }}>PerfLens + Google Telemetry Sync: Completed</span>
                       ) : (
-                        <span style={{ color: 'var(--color-warning)', fontWeight: 500 }}>PerfLens Analysis Completed (Lighthouse unavailable)</span>
+                        <span style={{ color: 'var(--color-warning)', fontWeight: 500 }}>{currentReport.includePageSpeed === false ? 'Browser-only scan. Lighthouse was disabled.' : 'Lighthouse data unavailable.'}</span>
                       )}
                     </div>
                   </div>
@@ -444,7 +447,7 @@ export const ResultsPage: React.FC = () => {
                     <Zap size={16} style={{ color: 'var(--color-accent)' }} />
                     <span>Combined Engine Diagnosis</span>
                   </h3>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }} className="grid-cols-2">
+                  <div style={{ display: 'grid', gap: '20px' }} className="grid-cols-2">
                     {/* Left Column: PerfLens Findings */}
                     <div style={{ padding: '16px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-bg)' }}>
                       <h4 style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -1085,7 +1088,7 @@ export const ResultsPage: React.FC = () => {
           {activeSubTab === 'network' && (
             <div className="flex-col">
               {currentReport.customAnalysis?.network && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }} className="grid-cols-2">
+                <div style={{ display: 'grid', gap: '24px' }} className="grid-cols-2">
                   {/* Network stats summary */}
                   <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     <h3 style={{ fontSize: '15px', fontWeight: 600 }}>Network Telemetry Summary</h3>
@@ -1137,7 +1140,7 @@ export const ResultsPage: React.FC = () => {
               )}
 
               {currentReport.customAnalysis?.network && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }} className="grid-cols-2">
+                <div style={{ display: 'grid', gap: '24px' }} className="grid-cols-2">
                   {/* Largest resources */}
                   <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     <h3 style={{ fontSize: '14px', fontWeight: 600 }}>Largest Resources (Top 5)</h3>

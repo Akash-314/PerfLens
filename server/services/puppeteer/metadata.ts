@@ -1,6 +1,7 @@
 import { Page } from 'puppeteer';
 import axios from 'axios';
 import { URL } from 'url';
+import { validateUrlSsrfAsync } from '../security/ssrfValidator.js';
 
 /**
  * Scrapes metadata components from active DOM context
@@ -48,26 +49,22 @@ export const extractMetadata = async (page: Page, initialUrl: string) => {
     return document.querySelectorAll('style').length;
   });
 
-  // Passive check robots.txt and sitemap.xml targets
+  // Passive check robots.txt and sitemap.xml targets (guarded against redirect SSRF)
   let hasRobotsTxt = false;
   let hasSitemapXml = false;
 
   try {
     const parsed = new URL(redirectUrl);
     const origin = parsed.origin;
-    
-    // Set low timeout to keep scans quick
-    const robotsCheck = await axios.get(`${origin}/robots.txt`, { timeout: 3000, validateStatus: () => true });
-    hasRobotsTxt = robotsCheck.status === 200;
-  } catch {
-    // Suppress errors, default false
-  }
-
-  try {
-    const parsed = new URL(redirectUrl);
-    const origin = parsed.origin;
-    const sitemapCheck = await axios.get(`${origin}/sitemap.xml`, { timeout: 3000, validateStatus: () => true });
-    hasSitemapXml = sitemapCheck.status === 200;
+    const ssrf = await validateUrlSsrfAsync(origin);
+    if (ssrf.safe) {
+      const [robotsCheck, sitemapCheck] = await Promise.all([
+        axios.get(`${origin}/robots.txt`, { timeout: 3000, maxRedirects: 0, validateStatus: () => true }).catch(() => null),
+        axios.get(`${origin}/sitemap.xml`, { timeout: 3000, maxRedirects: 0, validateStatus: () => true }).catch(() => null)
+      ]);
+      hasRobotsTxt = robotsCheck?.status === 200;
+      hasSitemapXml = sitemapCheck?.status === 200;
+    }
   } catch {
     // Suppress errors, default false
   }
@@ -78,7 +75,7 @@ export const extractMetadata = async (page: Page, initialUrl: string) => {
     redirectUrl,
     metaDescription,
     language,
-    viewport: { width: 1366, height: 768 },
+    viewport: { width: page.viewport()?.width ?? 0, height: page.viewport()?.height ?? 0 },
     htmlSizeKb,
     domNodesCount,
     faviconUrl,

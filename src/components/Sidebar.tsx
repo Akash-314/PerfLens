@@ -12,7 +12,6 @@ import {
   HelpCircle,
   Plus,
   Search,
-  X,
   PanelLeftClose,
   PanelLeftOpen,
   ChevronRight
@@ -22,6 +21,7 @@ export const Sidebar: React.FC = () => {
   const {
     currentTab,
     setCurrentTab,
+    mobileOpen, setMobileOpen,
     sidebarCollapsed,
     setSidebarCollapsed,
     reports,
@@ -30,7 +30,6 @@ export const Sidebar: React.FC = () => {
     setProfileTab
   } = useApp();
 
-  const [showPinCallout, setShowPinCallout] = useState(true);
   const [siteFilter, setSiteFilter] = useState('');
 
   // Primary GitHub navigation items
@@ -69,10 +68,10 @@ export const Sidebar: React.FC = () => {
     setCurrentTab('results');
   };
 
-  const userName = user?.name || getUserNameFromEmail(user?.email || 'Akash-314');
+  const userName = user?.name || getUserNameFromEmail(user?.email || 'User');
 
   return (
-    <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
+    <aside id="workspace-navigation" className={`sidebar ${mobileOpen ? 'mobile-open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}>
       {/* Header */}
       <div className="sidebar-header">
         <div className="sidebar-logo">
@@ -90,7 +89,7 @@ export const Sidebar: React.FC = () => {
         </div>
         <button
           className="sidebar-toggle-btn"
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+          onClick={() => mobileOpen ? setMobileOpen(false) : setSidebarCollapsed(!sidebarCollapsed)}
           title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-label="Toggle Sidebar"
         >
@@ -116,48 +115,6 @@ export const Sidebar: React.FC = () => {
             </div>
           );
         })}
-
-        {/* GitHub "Pin your homepage" subtle callout card */}
-        {!sidebarCollapsed && showPinCallout && (
-          <div
-            style={{
-              margin: '12px 0 8px 0',
-              padding: '12px',
-              backgroundColor: 'var(--color-surface)',
-              border: '1px solid var(--color-border-default)',
-              borderRadius: 'var(--radius-md)',
-              position: 'relative'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-fg-default)' }}>
-                  Pin your homepage
-                </span>
-                <span className="badge badge-info" style={{ fontSize: '10px', padding: '0 5px' }}>
-                  New
-                </span>
-              </div>
-              <button
-                onClick={() => setShowPinCallout(false)}
-                style={{ background: 'none', border: 'none', color: 'var(--color-fg-subtle)', cursor: 'pointer', padding: 0 }}
-                title="Dismiss"
-              >
-                <X size={13} />
-              </button>
-            </div>
-            <p style={{ fontSize: '11px', color: 'var(--color-fg-muted)', lineHeight: '1.4', margin: '4px 0 10px 0' }}>
-              Choose whether PerfLens opens to Home or Check Website. Select the pin next to either one.
-            </p>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ fontSize: '11px', padding: '3px 10px' }}
-              onClick={() => setShowPinCallout(false)}
-            >
-              Got it
-            </button>
-          </div>
-        )}
 
         {/* Your Websites Section (GitHub "Top repositories" pattern) */}
         {!sidebarCollapsed && (

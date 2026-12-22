@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Globe, ArrowRight, Zap, Shield, Sparkles, CheckCircle, ChevronDown, HeartHandshake } from 'lucide-react';
 
 export const LandingPage: React.FC = () => {
-  const { startAnalysis, setCurrentTab, isAuthenticated, user } = useApp();
+  const { startAnalysis, setPendingUrl, setCurrentTab, isAuthenticated, user } = useApp();
   const [url, setUrl] = useState('');
   const [faqOpen, setFaqOpen] = useState<number | null>(null);
 
@@ -11,6 +11,7 @@ export const LandingPage: React.FC = () => {
     e.preventDefault();
     if (url.trim()) {
       if (!isAuthenticated) {
+        setPendingUrl(url.trim());
         setCurrentTab('register');
         return;
       }
@@ -69,7 +70,7 @@ export const LandingPage: React.FC = () => {
     },
     {
       q: 'Can I share reports with my team or clients?',
-      a: 'Yes! Every scan produces a clean summary with shareable links and downloadable PDF reports so everyone can agree on what to fix.'
+      a: 'Export a PDF to share your findings. Saved report links are private to your account.'
     }
   ];
 
@@ -201,7 +202,7 @@ export const LandingPage: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', paddingLeft: '12px', color: 'var(--color-muted)' }}>
             <Globe size={16} />
           </div>
-          <input
+          <input aria-label="Website URL"
             type="text"
             placeholder="Paste your website URL (e.g. yoursite.com)"
             value={url}
@@ -234,7 +235,7 @@ export const LandingPage: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <CheckCircle size={13} style={{ color: 'var(--color-success)' }} />
-            <span>Under 5-second diagnostics</span>
+            <span>{isAuthenticated ? 'Browser-based diagnostics' : 'Free account required'}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <CheckCircle size={13} style={{ color: 'var(--color-success)' }} />
@@ -375,7 +376,7 @@ export const LandingPage: React.FC = () => {
           Ready to check your website?
         </h2>
         <p style={{ fontSize: '13.5px', color: 'var(--color-fg-muted)', marginBottom: '20px', maxWidth: '500px', margin: '0 auto 20px auto' }}>
-          Paste your website URL and get actionable developer fixes in seconds.
+          Paste your website URL and get practical suggestions for improving your site.
         </p>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <button 

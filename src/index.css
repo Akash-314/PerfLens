@@ -1064,3 +1064,27 @@ code, kbd, samp, pre {
     padding: 16px;
   }
 }
+
+.drawer-backdrop { display: none; }
+@media (max-width: 768px) {
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    display: block;
+    background: rgb(0 0 0 / 55%);
+    border: 0;
+    z-index: 45;
+  }
+  .sidebar:not(.mobile-open) { visibility: hidden; }
+  .sidebar.mobile-open { max-width: 90vw; height: 100dvh; }
+  .top-nav-left > div > span:not(:first-of-type),
+  .top-nav-right > .gh-icon-btn, .gh-search-input span { display: none; }
+  .top-nav-right .gh-search-input { width: auto; min-width: 36px; }
+  .gh-box-row, .gh-box-row div { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .workspace-container, .gh-box, .main-content { min-width: 0; overflow-wrap: anywhere; }
+  .workspace-container .gh-box { overflow-x: auto; }
+}
+
+@media (max-width: 1024px) {
+  .workspace-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}

@@ -1,5 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import type { Server } from 'http';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { createServer, type ViteDevServer } from 'vite';
 import puppeteer, { Browser } from 'puppeteer';
 import jwt from 'jsonwebtoken';
 import app from '../app.js';
@@ -15,6 +18,25 @@ import type { AIProvider, ExplanationInput, ExplanationOutput } from '../service
 // Provider → Backend → Validator → API → Frontend → DOM
 // =========================================================================
 
+// Exercise token validation without depending on a real Supabase account.
+vi.mock('../config/supabase.js', () => ({
+  isSupabaseConfigured: () => false,
+  supabase: {
+    from: (table: string) => ({
+      select: () => ({
+        eq: (_column: string, id: string) => ({
+          maybeSingle: async () => ({
+            data: table === 'users' && id === 'test-account'
+              ? { id, role: 'user', email: 'test@example.org', created_at: new Date().toISOString() }
+              : null,
+            error: null
+          })
+        })
+      })
+    })
+  }
+}));
+
 const UNIQUE_PROOF_MARKER = 'PERFLENS_AI_RUNTIME_PROOF_847291';
 const NEGATIVE_CONTROL_MARKER = 'PERFLENS_AI_NEGATIVE_CONTROL_593821';
 
@@ -23,7 +45,7 @@ describe('PERFLENS — DEFINITIVE AI RUNTIME PROOF & DOM VERIFICATION', () => {
   let baseUrl: string;
   let browser: Browser | null = null;
   const testUserId = 'test-proof-user-' + Date.now();
-  const dbUserId = '8f101306-620e-4880-834b-a280b90d0914'; // User with existing reports in Supabase
+  const dbUserId = 'test-account';
   const jwtSecret = process.env.JWT_SECRET || 'perflens_developer_secret_key_88f910a2';
   const authToken = jwt.sign({ id: dbUserId }, jwtSecret, { expiresIn: '30d' });
 
@@ -39,15 +61,6 @@ describe('PERFLENS — DEFINITIVE AI RUNTIME PROOF & DOM VERIFICATION', () => {
       });
     });
 
-    // 2. Launch headless Puppeteer instance for DOM rendering tests
-    try {
-      browser = await puppeteer.launch({
-        headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox']
-      });
-    } catch (err: any) {
-      console.warn('[AI Proof Warning]: Puppeteer launch failed:', err.message);
-    }
   });
 
   afterAll(async () => {
@@ -470,235 +483,142 @@ describe('PERFLENS — DEFINITIVE AI RUNTIME PROOF & DOM VERIFICATION', () => {
   // 9. REAL BROWSER DOM RENDERING TEST (PUPPETEER E2E)
   // =======================================================================
   describe('9. Frontend DOM Rendering (Puppeteer E2E)', () => {
-    it('user clicks "Explain with AI" -> test provider returns marker -> marker visible in DOM', async () => {
-      if (!browser) {
-        console.warn('Skipping browser test because Puppeteer browser was not initialized.');
-        return;
-      }
-
-      // Check if dev server is alive on port 5174
-      const devServerAlive = await fetch('http://localhost:5174')
-        .then((r) => r.status === 200)
-        .catch(() => false);
-
-      if (!devServerAlive) {
-        console.warn('Vite dev server at http://localhost:5174 is not active. Skipping live DOM assertion.');
-        return;
-      }
-
-      // Set test provider to return the unique proof marker
-      let providerCalled = false;
-      const testProvider: AIProvider = {
-        name: 'managed',
-        modelName: 'gemini-flash-lite-latest',
-        explainFinding: async (): Promise<ExplanationOutput> => {
-          providerCalled = true;
-          return createMarkerExplanation(UNIQUE_PROOF_MARKER);
-        }
+    let vite: ViteDevServer;
+    let ui: Server;
+    let origin: string;
+    beforeAll(async () => {
+      const fixture = express();
+      const report = {
+        id: 'initial', url: 'https://example.com/docs', recommendations: [verifiedFinding],
+        status: 'success', metadata: { device: 'mobile', includePageSpeed: false },
+        scores: { overall: 78, performance: 70, accessibility: 80, seo: 90, bestPractices: 75 }
       };
-      ProviderRouter.setTestProvider(testProvider);
+      fixture.post('/api/v1/auth/register', (_, res) => res.json({
+        success: true, data: { email: 'test@example.org', role: 'user', token: authToken }
+      }));
+      fixture.get('/api/v1/auth/me', (_, res) => res.json({ success: true, data: { email: 'test@example.org', role: 'user' } }));
+      fixture.get('/api/v1/projects', (_, res) => res.json({ success: true, data: [] }));
+      fixture.get('/api/v1/reports', (_, res) => res.json({ success: true, data: [report] }));
+      fixture.post('/api/v1/reports', express.json(), (req, res) => {
+        res.json({ success: true, data: { ...req.body.analysisResult, id: 'saved', persisted: true } });
+      });
+      fixture.post('/api/v1/analysis/scan', express.json(), (req, res) => {
+        res.json({ success: true, data: { ...report, id: 'second', metadata: req.body, persisted: false } });
+      });
+      fixture.use((req, res, next) => {
+        if (req.path.startsWith('/api/')) app(req, res, next);
+        else next();
+      });
+      vite = await createServer({
+        root: fileURLToPath(new URL('../../', import.meta.url)),
+        configFile: false, envFile: false, logLevel: 'error',
+        server: { middlewareMode: true, hmr: false, watch: null },
+        define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('/api/v1') }
+      });
+      fixture.use(vite.middlewares);
+      await new Promise<void>(resolve => {
+        ui = fixture.listen(0, '127.0.0.1', () => resolve());
+      });
+      const addr = ui.address();
+      if (!addr || typeof addr === 'string') throw new Error('Test server unavailable');
+      origin = 'http://127.0.0.1:' + addr.port;
+      // Pre-warm Vite module transformation before the first Puppeteer navigation
+      await vite.transformRequest('/src/main.tsx').catch(() => {});
+      browser = await puppeteer.launch({ headless: true });
+    }, 45000);
 
+    afterAll(async () => {
+      if (ui) {
+        ui.closeAllConnections();
+        ui.close();
+      }
+      await vite?.close();
+    });
+
+    async function openWorkspace(route: string) {
+      if (!browser) throw new Error('Browser unavailable');
       const page = await browser.newPage();
-      await page.setViewport({ width: 1280, height: 900 });
+      page.on('pageerror', err => console.error('UI error', err));
+      await page.evaluateOnNewDocument(token => localStorage.setItem('perflens_token', token), authToken);
+      await page.goto(origin + '/#/' + route);
+      await page.waitForSelector('.sidebar');
+      return page;
+    }
 
+    it.each([UNIQUE_PROOF_MARKER, NEGATIVE_CONTROL_MARKER])('renders the provider response %s', async marker => {
+      const explainFinding = vi.fn(async () => createMarkerExplanation(marker));
+      ProviderRouter.setTestProvider({ name: 'managed', modelName: 'gemini-flash-lite-latest', explainFinding });
+      const page = await openWorkspace('recommendations');
       try {
-        // Intercept /ai/explain requests from the browser and route to in-process test server
-        await page.setRequestInterception(true);
-        page.on('request', async (req) => {
-          if (req.url().includes('/ai/explain')) {
-            try {
-              const res = await fetch(`${baseUrl}/api/v1/ai/explain`, {
-                method: req.method(),
-                headers: req.headers() as any,
-                body: req.postData()
-              });
-              const body = await res.text();
-              await req.respond({
-                status: res.status,
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Access-Control-Allow-Origin': '*'
-                },
-                body
-              });
-            } catch {
-              await req.abort();
-            }
-          } else {
-            req.continue();
-          }
-        });
+        await page.locator('button::-p-text(Explain with AI)').click();
+        await page.waitForFunction(value => document.body.innerText.includes(value), { timeout: 12000 }, marker);
+        expect(explainFinding).toHaveBeenCalledOnce();
+        expect(await page.evaluate(() => document.body.innerText)).toContain('AI Explanation');
+      } finally {
+        await page.close();
+      }
+    }, 40000);
 
-        // Pre-inject JWT session into localStorage before document load
-        await page.evaluateOnNewDocument((token) => {
-          localStorage.setItem('perflens_token', token);
-        }, authToken);
+    it('retains the visitor’s page URL through registration', async () => {
+      if (!browser) throw new Error('Browser unavailable');
+      const guest = await browser.createBrowserContext();
+      const page = await guest.newPage();
+      try {
+        const target = 'https://example.com/docs?lang=en';
+        await page.goto(origin);
+        await page.locator('input[aria-label="Website URL"]').fill(target);
+        await page.keyboard.press('Enter');
+        await page.locator('#name').fill('Test User');
+        await page.locator('#email').fill('test@example.org');
+        await page.locator('#password').fill('FixtureOnly42!');
+        await page.locator('#confirmPassword').fill('FixtureOnly42!');
+        await page.click('#acceptTerms');
+        await page.click('button[type="submit"]');
+        await page.waitForSelector('#site-url');
+        expect(await page.$eval('#site-url', el => (el as HTMLInputElement).value)).toBe(target);
+      } finally {
+        await guest.close();
+      }
+    }, 40000);
 
-        // Navigate to the app
-        await page.goto('http://localhost:5174', { waitUntil: 'networkidle2' });
-
-        // Navigate to Dashboard
-        await page.waitForSelector('button.btn-secondary', { timeout: 8000 });
-        await page.click('button.btn-secondary');
-
-        // Wait for sidebar
-        await page.waitForSelector('.sidebar', { timeout: 8000 });
-        await new Promise((r) => setTimeout(r, 1500));
-
-        // Click Recommendations tab in sidebar
-        await page.evaluate(() => {
-          const navs = Array.from(document.querySelectorAll('.nav-item'));
-          const recNav = navs.find((el) => el.textContent?.includes('Recommendations'));
-          if (recNav) (recNav as HTMLElement).click();
-        });
-
-        // Wait for Recommendations page to load buttons
-        await page.waitForFunction(() => {
-          const btns = Array.from(document.querySelectorAll('button'));
-          return btns.some((x) => x.textContent?.includes('AI Explain') || x.textContent?.includes('Explain with AI'));
-        }, { timeout: 15000 });
-
-        // Locate and click the AI Explain button on the first recommendation card
-        const clicked = await page.evaluate(() => {
-          const btns = Array.from(document.querySelectorAll('button'));
-          const b = btns.find((x) => x.textContent?.includes('AI Explain') || x.textContent?.includes('Explain with AI'));
-          if (b) {
-            b.click();
-            return true;
-          }
-          return false;
-        });
-        expect(clicked).toBe(true);
-
-        // Wait for AI explanation to render in the DOM
-        await page.waitForFunction(
-          (marker) => document.body.innerText.includes(marker),
-          { timeout: 15000 },
-          UNIQUE_PROOF_MARKER
-        );
-
-        // DEFINITIVE DOM ASSERTIONS
-        expect(providerCalled).toBe(true);
-
-        const domHasMarker = await page.evaluate((marker) => {
-          return document.body.innerText.includes(marker);
-        }, UNIQUE_PROOF_MARKER);
-        expect(domHasMarker).toBe(true);
-
-        // Assert that the AI Explanation Card elements are in the DOM
-        const cardHasBadge = await page.evaluate(() => {
-          return document.body.innerText.includes('✦ AI Explanation') || document.body.innerText.includes('AI Explanation');
-        });
-        expect(cardHasBadge).toBe(true);
-
+    it('retries unsaved reports without losing their original device profile', async () => {
+      const page = await openWorkspace('reports/initial');
+      try {
+        await page.locator('button::-p-text(Re-check)').click();
+        const payload = page.waitForRequest(req => req.url().endsWith('/reports') && req.method() === 'POST');
+        await page.locator('button::-p-text(Retry save)').click();
+        expect(JSON.parse((await payload).postData()!).analysisResult.metadata.device).toBe('mobile');
+        await page.waitForFunction(() => location.hash === '#/reports/saved');
+        expect(await page.$('strong[role="alert"]')).toBeNull();
       } finally {
         await page.close();
       }
     }, 30000);
 
-    it('NEGATIVE CONTROL in DOM: returns PERFLENS_AI_NEGATIVE_CONTROL_593821 and updates DOM', async () => {
-      if (!browser) return;
-
-      const devServerAlive = await fetch('http://localhost:5174').then((r) => r.status === 200).catch(() => false);
-      if (!devServerAlive) return;
-
-      // Switch test provider to return negative control marker
-      let negativeCalled = false;
-      const negativeProvider: AIProvider = {
-        name: 'managed',
-        modelName: 'gemini-flash-lite-latest',
-        explainFinding: async (): Promise<ExplanationOutput> => {
-          negativeCalled = true;
-          return createMarkerExplanation(NEGATIVE_CONTROL_MARKER);
-        }
-      };
-      ProviderRouter.setTestProvider(negativeProvider);
-      explanationCache.clear();
-
-      const page = await browser.newPage();
-      await page.setViewport({ width: 1280, height: 900 });
-
+    it('restores a private report, keeps scan settings and history, and reopens the mobile scanner', async () => {
+      const page = await openWorkspace('reports/initial');
       try {
-        await page.setRequestInterception(true);
-        page.on('request', async (req) => {
-          if (req.url().includes('/ai/explain')) {
-            try {
-              const res = await fetch(`${baseUrl}/api/v1/ai/explain`, {
-                method: req.method(),
-                headers: req.headers() as any,
-                body: req.postData()
-              });
-              const body = await res.text();
-              await req.respond({
-                status: res.status,
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Access-Control-Allow-Origin': '*'
-                },
-                body
-              });
-            } catch {
-              await req.abort();
-            }
-          } else {
-            req.continue();
-          }
+        await page.setViewport({ width: 390, height: 844 });
+        const payload = page.waitForRequest(req => req.url().endsWith('/analysis/scan'));
+        await page.locator('button::-p-text(Re-check)').click();
+        expect(JSON.parse((await payload).postData()!)).toEqual({
+          url: 'https://example.com/docs', device: 'mobile', includePageSpeed: false
         });
-
-        await page.evaluateOnNewDocument((token) => {
-          localStorage.setItem('perflens_token', token);
-        }, authToken);
-
-        await page.goto('http://localhost:5174', { waitUntil: 'networkidle2' });
-        await page.waitForSelector('button.btn-secondary', { timeout: 8000 });
-        await page.click('button.btn-secondary');
-        await page.waitForSelector('.sidebar', { timeout: 8000 });
-        await new Promise((r) => setTimeout(r, 1500));
-
-        await page.evaluate(() => {
-          const navs = Array.from(document.querySelectorAll('.nav-item'));
-          const recNav = navs.find((el) => el.textContent?.includes('Recommendations'));
-          if (recNav) (recNav as HTMLElement).click();
-        });
-
-        // Wait for Recommendations page to load buttons
-        await page.waitForFunction(() => {
-          const btns = Array.from(document.querySelectorAll('button'));
-          return btns.some((x) => x.textContent?.includes('AI Explain') || x.textContent?.includes('Explain with AI'));
-        }, { timeout: 15000 });
-
-        // Click the second recommendation's AI Explain button to ensure independent execution
-        const clicked = await page.evaluate(() => {
-          const btns = Array.from(document.querySelectorAll('button')).filter((x) =>
-            x.textContent?.includes('AI Explain') || x.textContent?.includes('Explain with AI')
-          );
-          if (btns.length > 1) {
-            btns[1].click();
-            return true;
-          } else if (btns.length > 0) {
-            btns[0].click();
-            return true;
-          }
-          return false;
-        });
-        expect(clicked).toBe(true);
-
-        await page.waitForFunction(
-          (marker) => document.body.innerText.includes(marker),
-          { timeout: 15000 },
-          NEGATIVE_CONTROL_MARKER
-        );
-
-        expect(negativeCalled).toBe(true);
-
-        const domHasNegativeMarker = await page.evaluate((marker) => {
-          return document.body.innerText.includes(marker);
-        }, NEGATIVE_CONTROL_MARKER);
-        expect(domHasNegativeMarker).toBe(true);
-
+        await page.waitForSelector('strong[role="alert"]');
+        expect(page.url()).toContain('#/reports/second');
+        await page.click('[aria-label="Toggle Navigation"]');
+        await page.waitForSelector('.sidebar.mobile-open', { visible: true });
+        await page.locator('.nav-item::-p-text(Check a website)').click();
+        await page.waitForSelector('#site-url');
+        await page.goBack();
+        await page.waitForSelector('strong[role="alert"]');
+        await page.goBack();
+        await page.waitForSelector('strong[role="alert"]', { hidden: true });
+        expect(page.url()).toContain('#/reports/initial');
+        await page.waitForSelector('button::-p-text(Re-check)');
       } finally {
         await page.close();
       }
-    }, 30000);
+    }, 40000);
   });
 });

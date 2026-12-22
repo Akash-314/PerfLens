@@ -44,7 +44,7 @@ PerfLens is a complete, developer-first frontend performance inspector dashboard
                                    |
                                    v
                       +------------+------------+
-                      |      MongoDB Atlas      |
+                      |      Supabase DB        |
                       |   Report Persistence    |
                       +-------------------------+
 ```
@@ -62,9 +62,9 @@ PerfLens starts with a public landing page designed with rich styling, dynamic m
 - **Home Navigation**: The unified PerfLens brand logo inside the Login and Register pages allows users to easily jump back to the public Landing page.
 
 ### 2. Automated Domain Crawling & Auditing
-The Express gateway server manages request scheduling and orchestrates background workers:
+The Express API runs the analyzers during the scan request and limits concurrent browser sessions.
 - **Headless Puppeteer Crawler**: Launches an isolated Chromium session to load targets, parse DOM content, compute script timings, catalog asset resources, and retrieve response headers.
-- **PageSpeed API Integrations**: Queries Google PageSpeed Insights (PSI) data concurrently to fetch Core Web Vitals targets (FCP, LCP, CLS, FID, TBT, TTFB).
+- **PageSpeed API Integrations**: Queries Google PageSpeed Insights (PSI) data concurrently to fetch performance metrics including FCP, LCP, CLS, TBT and TTFB.
 
 ### 3. Integrated Sub-Analyzer Engines
 Once the Puppeteer crawler collects the payload timeline, five secondary engines analyze the data synchronously:
@@ -86,8 +86,8 @@ Once the Puppeteer crawler collects the payload timeline, five secondary engines
 ## Tech Stack
 
 - **Frontend**: React (v19), TypeScript, Vite (v8), Recharts, Lucide Icons, Vanilla CSS
-- **Backend**: Node.js, Express (v4), Mongoose (v8), Headless Puppeteer, TypeScript (via `tsx` executor)
-- **Database**: MongoDB Atlas / local MongoDB
+- **Backend**: Node.js, Express (v4), Headless Puppeteer, TypeScript (via `tsx` executor)
+- **Database**: Supabase PostgreSQL
 - **Security**: Helmet, CORS, Express Rate Limit, Express Validator, JWT Authentication
 
 ---
@@ -104,10 +104,10 @@ PerfLens/
 │   ├── App.tsx                    # Main App wrapper with Lazy-Loaded Segmented Suspense
 │   └── index.css                  # Core CSS design tokens and style rules
 ├── server/                        # Node.js + Express Backend Source Code
-│   ├── config/                    # MongoDB and environment validator hooks
+│   ├── config/                    # Supabase and environment validator hooks
 │   ├── controllers/               # Express REST Route handlers
 │   ├── middlewares/               # Rate limiters, error handlers, and JWT guards
-│   ├── models/                    # Mongoose Report and User schema models
+│   ├── models/                    # Report and user types
 │   ├── routes/                    # Versioned endpoint router files
 │   ├── services/                  # Sub-analyzer engines and recommendation modules
 │   └── server.ts                  # Main server entrypoint
@@ -119,59 +119,27 @@ PerfLens/
 
 ## Installation & Setup
 
-### Prerequisites
-- Node.js (v18+)
-- MongoDB server running locally or a MongoDB Atlas URI
+Use Node 24, a Chromium-compatible host and a dedicated Supabase project.
+Install both dependency trees from the repository root.
 
-### Configuration (Environment Variables)
+~~~sh
+npm ci
+npm --prefix server ci
+~~~
 
-Create a configuration file inside `server/.env`:
+Copy the server template to `server/.env` and replace all sample values.
+Use a Supabase service role key only on the server. Run
+[the schema](server/supabase_schema.sql) on a fresh database.
+For existing installations, review [the release checklist](docs/RELEASE.md)
+before updating database permissions.
 
-```env
-PORT=5001
-MONGODB_URI=your_mongodb_connection_string
-JWT_SECRET=your_production_secure_secret_key_here
-NODE_ENV=development
-PAGESPEED_API_KEY=your_optional_pagespeed_api_key
-```
+Run `npm run dev:all` to start Vite on port 5173 and Express on port 5001.
+The Vite proxy forwards /api requests. Set public VITE_ options in a root
+.env file when needed. Never put server credentials in VITE_ variables.
 
-### Server Setup
-1. Navigate to the server folder:
-   ```bash
-   cd server
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Start the server in development mode:
-   ```bash
-   npm run dev
-   ```
-
-### Frontend Setup
-1. Navigate back to the workspace root:
-   ```bash
-   cd ..
-   ```
-2. Install root dependencies:
-   ```bash
-   npm install
-   ```
-3. Run the development build:
-   ```bash
-   npm run dev
-   ```
-
-### Concurrent Development (Recommended)
-You can start both the React frontend and the Express backend server simultaneously using a single command in the workspace root:
-```bash
-npm run dev:all
-```
-*   **Frontend**: runs on [http://localhost:5173](http://localhost:5173) (handled by Vite)
-*   **Backend Server**: runs on [http://localhost:5001](http://localhost:5001) (handled by Express)
-
----
+Run `npm run verify` for lint, type checks, the frontend build and automated tests.
+The browser tests start a local fixture server. Several integration checks
+require working DNS, Chromium and outbound access to example.com.
 
 ## API Endpoints
 
@@ -213,7 +181,7 @@ If you see errors related to missing exports or typescript compilation:
 On environments without default graphics dependencies or Chrome binaries (such as head-less Linux VPS distributions):
 - Ensure chromium dependencies are installed:
   ```bash
-  npx puppeteer folders install chrome
+  npx puppeteer browsers install chrome
   ```
 - Make sure Puppeteer has the correct sandboxing arguments allowed on your hosting platform.
 

@@ -44,17 +44,12 @@ export const authService = {
    * Verifies existing session token.
    */
   async getMe(token: string): Promise<{ success: boolean; data?: { _id: string; email: string; role: 'user' | 'admin' }; message?: string }> {
-    try {
-      const res = await fetch(`${API_BASE}/auth/me`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      return await res.json();
-    } catch {
-      return { success: false, message: 'API connection failure.' };
-    }
+    const res = await fetch(API_BASE + '/auth/me', {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    if (res.status === 401 || res.status === 404) return { success: false };
+    if (!res.ok) throw new Error('Session service unavailable');
+    return await res.json();
   }
 };
 export default authService;

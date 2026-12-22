@@ -2,7 +2,7 @@ import { Response, NextFunction } from 'express';
 import { validationResult } from 'express-validator';
 import crypto from 'crypto';
 import ReportGenerator from '../services/analysis/index.js';
-import { supabase, isSupabaseConfigured } from '../config/supabase.js';
+import { saveReport } from '../services/report/report.service.js';
 import { AuthenticatedRequest } from '../middlewares/auth.js';
 import { ValidationGenerator } from '../services/analysis/validationGenerator.js';
 import pdfService from '../services/report/index.js';
@@ -22,10 +22,10 @@ const normalizeUrl = (url: string): string => {
 export const scanWebsite = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(400).json({ success: false, errors: errors.array() });
+    return res.status(400).json({ success: false, message: errors.array()[0].msg, errors: errors.array() });
   }
 
-  const { url, includePageSpeed } = req.body;
+  const { url, includePageSpeed = true, device = 'desktop' } = req.body;
   const targetUrl = normalizeUrl(url);
 
   console.log(`[Analysis Controller]: Starting concurrent scan pipelines for: ${targetUrl} (includePageSpeed: ${includePageSpeed})`);
@@ -36,107 +36,43 @@ export const scanWebsite = async (req: AuthenticatedRequest, res: Response, next
     const reportData = await ReportGenerator.generate(
       targetUrl, 
       req.user ? (req.user.id || req.user._id || null) : null,
-      includePageSpeed === undefined ? true : (includePageSpeed === true || includePageSpeed === 'true')
+      includePageSpeed, device
     );
 
     const duration = parseFloat(((Date.now() - startTime) / 1000).toFixed(2));
     
-    const isPuppeteerSuccess = reportData.analysisSources?.puppeteerRuntime ?? false;
-    const isPageSpeedSuccess = reportData.analysisSources?.googleLighthouse ?? false;
-    let status = 'failed';
-    if (isPuppeteerSuccess && isPageSpeedSuccess) {
-      status = 'success';
-    } else if (isPuppeteerSuccess || isPageSpeedSuccess) {
-      status = 'partial_success';
+    if (reportData.status === 'failed') {
+      return res.status(502).json({ success: false, message: 'No scan data was available. Check the URL and try again.' });
     }
-
-    let report: any;
-    if (isSupabaseConfigured()) {
+    const { validationData: _validationData, ...publicData } = reportData;
+    const report = {
+      ...publicData,
+      duration,
+      persisted: false,
+      id: crypto.randomUUID() as string,
+      createdAt: new Date().toISOString()
+    };
+    if (req.user) {
       try {
-        const rawReport: any = reportData;
-        const payload = {
-          url: rawReport.url,
-          owner_id: req.user ? (req.user.id || req.user._id) : null,
-          scores: rawReport.scores || null,
-          vitals: rawReport.vitals || null,
-          breakdown: rawReport.breakdown || null,
-          bundle_analysis: rawReport.bundleAnalysis || null,
-          images: rawReport.images || null,
-          recommendations: rawReport.recommendations || null,
-          resources: rawReport.resources || null,
-          page_speed: rawReport.pageSpeed || null,
-          custom_analysis: rawReport.customAnalysis || null,
-          analysis_sources: rawReport.analysisSources || null,
-          metadata: rawReport.metadata || null,
-          puppeteer: rawReport.puppeteer || null,
-          image: rawReport.image || null,
-          css: rawReport.css || null,
-          js: rawReport.js || null,
-          seo: rawReport.seo || null,
-          accessibility: rawReport.accessibility || null,
-          recommendation: rawReport.recommendation || null,
-          summary: rawReport.summary || null,
-          overall_health_score: rawReport.scores?.overall || 0,
-          overall_performance_grade: (rawReport.scores?.overall ?? 0) >= 90 ? 'A' : (rawReport.scores?.overall ?? 0) >= 80 ? 'B' : (rawReport.scores?.overall ?? 0) >= 70 ? 'C' : (rawReport.scores?.overall ?? 0) >= 60 ? 'D' : 'F',
-          status,
-          duration
-        };
-
-        const { data: savedReport, error: insertError } = await supabase
-          .from('reports')
-          .insert(payload)
-          .select('*')
-          .single();
-
-        if (insertError || !savedReport) {
-          throw new Error(insertError?.message || 'Failed to save report to Supabase.');
-        }
-
-        report = {
-          ...reportData,
-          _id: savedReport.id,
-          id: savedReport.id,
-          duration,
-          status,
-          createdAt: savedReport.created_at,
-          created_at: savedReport.created_at
-        };
-      } catch (dbErr: any) {
-        console.warn(`[Analysis Controller]: Supabase save error (${dbErr.message}). Returning ephemeral report.`);
-        const fallbackId = crypto.randomUUID();
-        report = {
-          _id: fallbackId,
-          id: fallbackId,
-          ...reportData,
-          duration,
-          status,
-          createdAt: new Date().toISOString()
-        };
+        const saved = await saveReport(req.user._id.toString(), targetUrl, report);
+        report.persisted = true;
+        report.id = saved.id;
+        report.createdAt = saved.createdAt;
+      } catch {
+        console.warn('[Analysis] Report storage unavailable. Returning a session-only result.');
       }
-    } else {
-      console.warn('[Analysis Controller]: Supabase not configured. Returning ephemeral report.');
-      const fallbackId = crypto.randomUUID();
-      report = {
-        _id: fallbackId,
-        id: fallbackId,
-        ...reportData,
-        duration,
-        status,
-        createdAt: new Date().toISOString()
-      };
     }
-    
-    console.log(`[Analysis Controller]: Scan successfully processed for ${report.url || targetUrl} in ${duration}s. Report ID: ${report.id || report._id}`);
 
-    // Automatically generate QA validation reports
-    ValidationGenerator.generate(reportData, targetUrl).catch((err: any) => {
-      console.error(`[Validation Framework Error]: Failed to generate validation reports - ${err.message}`);
-    });
+    if (process.env.GENERATE_QA_REPORTS === 'true' && process.env.NODE_ENV !== 'production') {
+      ValidationGenerator.generate(reportData, targetUrl).catch((err: any) => {
+        console.error(`[Validation Framework Error]: Failed to generate validation reports - ${err.message}`);
+      });
+    }
 
     res.status(200).json({
       success: true,
       duration: `${duration}s`,
-      data: report
+      data: { ...report, _id: report.id, created_at: report.createdAt }
     });
 
   } catch (error) {

@@ -35,12 +35,13 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
   try {
     const normalizedEmail = email.toLowerCase().trim();
 
-    const { data: userExists } = await supabase
+    const { data: userExists, error: lookupError } = await supabase
       .from('users')
       .select('id')
       .eq('email', normalizedEmail)
       .maybeSingle();
 
+    if (lookupError) return res.status(503).json({ success: false, message: 'Account service temporarily unavailable.' });
     if (userExists) {
       return res.status(400).json({ success: false, message: 'Email address already registered.' });
     }
@@ -104,13 +105,14 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
       .eq('email', normalizedEmail)
       .maybeSingle();
 
-    if (error || !user) {
-      return res.status(401).json({ success: false, message: 'Invalid credentials. User not found.' });
+    if (error) return res.status(503).json({ success: false, message: 'Account service temporarily unavailable.' });
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
 
     const isMatch = await comparePassword(password, user.password);
     if (!isMatch) {
-      return res.status(401).json({ success: false, message: 'Invalid credentials. Password incorrect.' });
+      return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
 
     const token = generateToken(user.id);

@@ -2,6 +2,14 @@ import { Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { AuthenticatedRequest } from '../middlewares/auth.js';
 
+function projectHost(value: string) {
+  try {
+    return new URL(/^https?:\/\//i.test(value) ? value : 'https://' + value).host.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
 // @desc    Get all workspace projects
 // @route   GET /api/v1/projects
 // @access  Private
@@ -130,6 +138,7 @@ export const addWebsiteToProject = async (req: AuthenticatedRequest, res: Respon
       .from('projects')
       .update({ websites: updatedWebsites })
       .eq('id', projectId)
+      .eq('owner_id', userId)
       .select('*')
       .single();
 
@@ -193,14 +202,14 @@ export const getProjectHistory = async (req: AuthenticatedRequest, res: Response
       .from('reports')
       .select('id, url, scores, created_at')
       .eq('owner_id', userId)
-      .in('url', trackedDomains)
       .order('created_at', { ascending: true });
 
     if (reportsError) {
       throw new Error(reportsError.message);
     }
 
-    const formattedReports = (reports || []).map(r => ({
+    const hosts = new Set(trackedDomains.map(projectHost).filter(Boolean));
+    const formattedReports = (reports || []).filter(r => hosts.has(projectHost(r.url))).map(r => ({
       _id: r.id,
       id: r.id,
       url: r.url,

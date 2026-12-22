@@ -3,7 +3,7 @@ import { useApp, type Report } from '../context/AppContext';
 import { Search, ArrowUpRight, Share2, Trash2, Clock, Play, FileText } from 'lucide-react';
 
 export const ReportsList: React.FC = () => {
-  const { reports, setCurrentReport, setCurrentTab, addToast, deleteReport } = useApp();
+  const { reports, setCurrentReport, setCurrentTab, copyReportLink, deleteReport } = useApp();
   const [search, setSearch] = useState('');
   const [sortField, setSortField] = useState<'timestamp' | 'url' | 'overall'>('timestamp');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -11,11 +11,6 @@ export const ReportsList: React.FC = () => {
   const handleInspect = (report: Report) => {
     setCurrentReport(report);
     setCurrentTab('results');
-  };
-
-  const handleShare = (url: string) => {
-    navigator.clipboard.writeText(`https://perflens.com/reports/${url}`);
-    addToast(`Link to report for ${url} copied!`, 'success');
   };
 
   const filteredReports = reports.filter((r) =>
@@ -26,7 +21,10 @@ export const ReportsList: React.FC = () => {
     let fieldA: any;
     let fieldB: any;
 
-    if (sortField === 'overall') {
+    if (sortField === 'timestamp') {
+      fieldA = a.createdMs ?? 0;
+      fieldB = b.createdMs ?? 0;
+    } else if (sortField === 'overall') {
       fieldA = a.scores?.overall ?? 0;
       fieldB = b.scores?.overall ?? 0;
     } else {
@@ -205,7 +203,7 @@ export const ReportsList: React.FC = () => {
                           <span>•</span>
                           <span>Main content: {r.vitals?.lcp?.value || '—'}</span>
                           <span>•</span>
-                          <span>{r.timestamp}</span>
+                          <span>{r.timestamp} · {r.device ?? 'Unknown device'}{r.persisted === false && ' · Unsaved'}{r.status === 'partial_success' && ' · Partial'}</span>
                         </div>
                       </div>
                     </div>
@@ -222,14 +220,14 @@ export const ReportsList: React.FC = () => {
                       </button>
                       <button
                         className="btn btn-ghost btn-sm"
-                        onClick={() => handleShare(r.url)}
-                        title="Share link"
+                        onClick={() => copyReportLink(r)}
+                        disabled={r.persisted === false} title="Copy private link"
                       >
                         <Share2 size={13} />
                       </button>
                       <button
                         className="btn btn-ghost btn-sm"
-                        onClick={() => deleteReport(r.id)}
+                        onClick={() => { if (window.confirm("Delete this scan of " + r.url + "?")) void deleteReport(r.id); }}
                         style={{ color: 'var(--color-danger-fg)' }}
                         title="Delete scan"
                       >

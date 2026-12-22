@@ -24,6 +24,7 @@ export const TopNav: React.FC = () => {
     user,
     logout,
     setProfileTab,
+    mobileOpen, setMobileOpen,
     sidebarCollapsed,
     setSidebarCollapsed
   } = useApp();
@@ -44,8 +45,8 @@ export const TopNav: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showProfile]);
 
-  const userName = user?.name || getUserNameFromEmail(user?.email || 'Akash-314');
-  const userHandle = user?.email ? user.email.split('@')[0] : 'Akash-314';
+  const userName = user?.name || getUserNameFromEmail(user?.email || 'User');
+  const userHandle = user?.email ? user.email.split('@')[0] : 'User';
 
   const getBreadcrumb = () => {
     switch (currentTab) {
@@ -79,7 +80,14 @@ export const TopNav: React.FC = () => {
       <div className="top-nav-left">
         <button
           className="gh-icon-btn"
-          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+          onClick={() => {
+            if (window.matchMedia('(max-width: 768px)').matches) {
+              setSidebarCollapsed(false);
+              setMobileOpen(!mobileOpen);
+            } else setSidebarCollapsed(!sidebarCollapsed);
+          }}
+          aria-controls="workspace-navigation"
+          aria-expanded={mobileOpen || (!window.matchMedia('(max-width: 768px)').matches && !sidebarCollapsed)}
           title="Toggle Navigation"
           aria-label="Toggle Navigation"
         >
@@ -114,7 +122,7 @@ export const TopNav: React.FC = () => {
       {/* Center/Right: GitHub-style search, action icons, user dropdown */}
       <div className="top-nav-right">
         {/* GitHub search trigger */}
-        <div
+        <button type="button" aria-label="Search workspace"
           className="gh-search-input"
           onClick={() => setGlobalSearchOpen(true)}
           title="Search or jump to... (/) or (⌘K)"
@@ -122,7 +130,7 @@ export const TopNav: React.FC = () => {
           <Search size={14} style={{ color: 'var(--color-fg-muted)' }} />
           <span>Type <span style={{ color: 'var(--color-fg-default)', fontWeight: 500 }}>/</span> to search</span>
           <span className="gh-kbd-shortcut">/</span>
-        </div>
+        </button>
 
         {/* Action icons like GitHub Dashboard */}
         <button
@@ -158,22 +166,11 @@ export const TopNav: React.FC = () => {
         <button
           className="gh-icon-btn"
           onClick={() => setCurrentTab('reports')}
-          title="Recent Activity & Notifications"
-          aria-label="Notifications"
+          title="Recent reports"
+          aria-label="Recent reports"
           style={{ position: 'relative' }}
         >
           <Bell size={15} />
-          <span
-            style={{
-              position: 'absolute',
-              top: '6px',
-              right: '6px',
-              width: '6px',
-              height: '6px',
-              backgroundColor: 'var(--color-accent-fg)',
-              borderRadius: '50%'
-            }}
-          />
         </button>
 
         {/* User profile avatar & dropdown */}

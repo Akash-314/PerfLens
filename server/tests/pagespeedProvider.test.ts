@@ -77,6 +77,20 @@ describe('Google PageSpeed Insights / Lighthouse Provider Integration', () => {
     );
   });
 
+  it.each(['desktop', 'mobile'] as const)('uses the selected %s strategy and exact page', async device => {
+    mockedAxios.get.mockResolvedValueOnce(mockValidPageSpeedResponse as any);
+    await getPageSpeedTelemetry('https://example.com/docs?a=1', false, device);
+    const params = new URL(mockedAxios.get.mock.calls[0][0]).searchParams;
+    expect(params.get('strategy')).toBe(device);
+    expect(params.get('url')).toBe('https://example.com/docs?a=1');
+  });
+
+  it('skips all external measurements in browser-only mode', async () => {
+    const result = await getPageSpeedTelemetry('https://example.com', true);
+    expect(result?.errorCode).toBe('FORCE_SKIP');
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
   it('2. Retries at most once on 60-second timeout and returns status TIMEOUT', async () => {
     const timeoutError = {
       code: 'ECONNABORTED',

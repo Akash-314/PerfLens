@@ -21,7 +21,7 @@ const Settings = React.lazy(() => import('./pages/Settings').then(m => ({ defaul
 const Support = React.lazy(() => import('./pages/Support').then(m => ({ default: m.Support })));
 
 const AppContent: React.FC = () => {
-  const { currentTab, toasts, removeToast } = useApp();
+  const { currentTab, toasts, removeToast, mobileOpen, setMobileOpen, error, restoreSession, authLoading, isAuthenticated } = useApp();
 
   const isAuthPage = ['landing', 'login', 'register'].includes(currentTab);
 
@@ -94,10 +94,16 @@ const AppContent: React.FC = () => {
   return (
     <div className="app-container">
       {/* Conditionally show sidebar in app dashboard vs clean landing or auth pages */}
-      {!isAuthPage && <Sidebar />}
+      {!isAuthPage && isAuthenticated && <Sidebar />}
+      {mobileOpen && <button className="drawer-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
 
       <div className="main-content">
-        {!isAuthPage && <TopNav />}
+        {!isAuthPage && isAuthenticated && <TopNav />}
+        {error && !authLoading && (
+          <div className="gh-box" role="alert" style={{ margin: 16, padding: 16 }}>
+            {error} <button className="btn btn-secondary" onClick={restoreSession}>Retry</button>
+          </div>
+        )}
         {renderActiveTab()}
       </div>
 
@@ -105,12 +111,13 @@ const AppContent: React.FC = () => {
       <CommandMenu />
 
       {/* Global Toast notifications overlay */}
-      <div className="toast-container">
+      <div className="toast-container" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className="toast">
             {getToastIcon(toast.type)}
             <span style={{ fontSize: '13px', color: 'var(--color-text-primary)', flex: 1 }}>{toast.message}</span>
             <button
+              aria-label="Dismiss message"
               onClick={() => removeToast(toast.id)}
               style={{ background: 'none', border: 'none', color: 'var(--color-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
             >

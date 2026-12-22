@@ -35,7 +35,6 @@ export const Settings: React.FC = () => {
     setIsRefreshing(true);
     try {
       await fetchData();
-      addToast('Application data refreshed from server.', 'success');
     } catch {
       addToast('Failed to refresh data from server.', 'error');
     } finally {
@@ -43,19 +42,14 @@ export const Settings: React.FC = () => {
     }
   };
 
-  const handleClearCache = () => {
-    sessionStorage.clear();
-    addToast('Client session cache cleared successfully.', 'info');
-  };
-
   const navItems = [
-    { id: 'account', label: 'Public profile', icon: User },
+    { id: 'account', label: 'Account profile', icon: User },
     { id: 'ai', label: 'AI & Copilot', icon: Sparkles, badge: 'AI' },
     { id: 'scanning', label: 'Scanning options', icon: ShieldCheck },
     { id: 'advanced', label: 'Advanced & API', icon: Server }
   ];
 
-  const userName = user?.name || (user?.email ? getUserNameFromEmail(user.email) : 'Akash-314');
+  const userName = user?.name || (user?.email ? getUserNameFromEmail(user.email) : 'User');
 
   return (
     <div className="workspace-container fade-in">
@@ -70,7 +64,7 @@ export const Settings: React.FC = () => {
       </div>
 
       {/* GitHub Settings Layout: Left Sub-navigation + Right Form Panels */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 260px) minmax(0, 1fr)', gap: '24px', alignItems: 'start' }}>
+      <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 260px) minmax(0, 1fr)', gap: '24px', alignItems: 'start' }}>
         {/* Left Sub-nav Column */}
         <div className="gh-box" style={{ padding: '8px' }}>
           <div style={{ padding: '8px 10px 12px 10px', borderBottom: '1px solid var(--color-border-default)', marginBottom: '6px' }}>
@@ -137,7 +131,7 @@ export const Settings: React.FC = () => {
               <div className="gh-box-header" style={{ padding: '0 0 12px 0', borderBottom: '1px solid var(--color-border-default)', marginBottom: '16px' }}>
                 <div>
                   <h2 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-fg-default)' }}>
-                    Public profile
+                    Account profile
                   </h2>
                   <p style={{ fontSize: '12.5px', color: 'var(--color-fg-muted)', marginTop: '2px' }}>
                     Information visible in reports and team projects.
@@ -215,7 +209,7 @@ export const Settings: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+              <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '16px' }}>
                 <div style={{ padding: '14px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-canvas-subtle)', border: '1px solid var(--color-border-default)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                     <CheckCircle2 size={15} style={{ color: 'var(--color-success-fg)' }} />
@@ -325,13 +319,6 @@ export const Settings: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleClearCache}
-                    >
-                      Clear session cache
-                    </button>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"

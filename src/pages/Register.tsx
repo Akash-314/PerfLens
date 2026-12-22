@@ -1,9 +1,10 @@
+import { supportEmail, termsUrl, privacyUrl } from '../config/contact';
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Loader2 } from 'lucide-react';
 
 export const Register: React.FC = () => {
-  const { register, setCurrentTab } = useApp();
+  const { register, setCurrentTab, pendingUrl } = useApp();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -115,6 +116,7 @@ export const Register: React.FC = () => {
         <h1 style={{ fontSize: '24px', fontWeight: 300, color: 'var(--color-fg-default)', letterSpacing: '-0.02em', margin: 0 }}>
           Create your PerfLens account
         </h1>
+        {pendingUrl && <p style={{ overflowWrap: 'anywhere' }}>Continue to check {pendingUrl} after signing up.</p>}
       </div>
 
       <div style={{ width: '100%', maxWidth: '360px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -156,7 +158,7 @@ export const Register: React.FC = () => {
                 type="text"
                 autoComplete="name"
                 ref={nameRef}
-                placeholder="Akash Kumar"
+                placeholder="Your name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={loading}
@@ -258,7 +260,8 @@ export const Register: React.FC = () => {
                 }}
               />
               <label htmlFor="acceptTerms" style={{ color: 'var(--color-fg-muted)', lineHeight: '1.4', cursor: 'pointer' }}>
-                I agree to the <span style={{ color: 'var(--color-accent-fg)' }}>Terms of Service</span> and <span style={{ color: 'var(--color-accent-fg)' }}>Privacy Policy</span>.
+                I agree to the {termsUrl ? <a href={termsUrl} target="_blank" rel="noopener noreferrer">Terms of Service</a> : 'Terms of Service'} and {privacyUrl ? <a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy Policy</a> : 'Privacy Policy'}.
+                {(!termsUrl || !privacyUrl) && <a href={'mailto:' + supportEmail + '?subject=Terms%20and%20privacy'}> Request a copy</a>}
               </label>
             </div>
 
@@ -323,10 +326,9 @@ export const Register: React.FC = () => {
             marginTop: '16px'
           }}
         >
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('landing')}>Terms</span>
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('landing')}>Privacy</span>
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('support')}>Docs</span>
-          <span style={{ cursor: 'pointer' }} onClick={() => setCurrentTab('support')}>Contact PerfLens</span>
+          {termsUrl && <a href={termsUrl} target="_blank" rel="noopener noreferrer">Terms</a>}
+          {privacyUrl && <a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy</a>}
+          <a href={'mailto:' + supportEmail}>Contact PerfLens</a>
         </div>
       </div>
     </div>

@@ -16,6 +16,10 @@ import aiRoutes from './routes/aiRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
 import { apiLimiter } from './middlewares/rateLimiter.js';
 
+import validateEnv from './config/envValidator.js';
+
+// The serverless entrypoint imports this module without running server.ts.
+if (process.env.NODE_ENV === 'production') validateEnv();
 const app = express();
 // Security HTTP Headers
 app.use(helmet({
@@ -52,9 +56,10 @@ app.get('/api/v1/health', async (req: Request, res: Response) => {
     const isConnected = await checkSupabaseConnection();
     dbStatus = isConnected ? 'connected' : 'disconnected';
   }
-  res.status(200).json({
-    success: true,
-    message: 'PerfLens API Server running smoothly',
+  const ready = dbStatus === 'connected' || (dbStatus === 'unconfigured' && process.env.NODE_ENV !== 'production');
+  res.status(ready ? 200 : 503).json({
+    success: ready,
+    message: ready ? 'PerfLens API available' : 'Report storage unavailable',
     timestamp: new Date(),
     database: dbStatus
   });

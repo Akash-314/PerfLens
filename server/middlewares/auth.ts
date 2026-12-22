@@ -41,7 +41,10 @@ export const protect = async (req: AuthenticatedRequest, res: Response, next: Ne
       .eq('id', decoded.id)
       .maybeSingle();
 
-    if (!user || error) {
+    if (error) {
+      return res.status(503).json({ success: false, message: 'Account service temporarily unavailable.' });
+    }
+    if (!user) {
       return res.status(404).json({
         success: false,
         message: 'No active user found matching token credentials.'
@@ -79,42 +82,6 @@ export const authorize = (...roles: string[]) => {
   };
 };
 
-// Decode user tokens passively (allow guest fallbacks)
-export const loadUserPassively = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-  let token: string | undefined;
-
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
-
-  if (!token) {
-    return next();
-  }
-
-  try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'perflens_developer_secret_key_88f910a2'
-    ) as DecodedToken;
-
-    const { data: user } = await supabase
-      .from('users')
-      .select('id, email, role, created_at')
-      .eq('id', decoded.id)
-      .maybeSingle();
-
-    if (user) {
-      req.user = {
-        _id: user.id,
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        createdAt: new Date(user.created_at),
-        created_at: user.created_at
-      };
-    }
-  } catch {
-    // Ignore decoding faults to allow guests
-  }
-  next();
-};
+// A supplied credential must be validated. Only anonymous requests are guests.
+export const loadUserPassively = (req: AuthenticatedRequest, res: Response, next: NextFunction) =>
+  req.headers.authorization ? protect(req, res, next) : next();

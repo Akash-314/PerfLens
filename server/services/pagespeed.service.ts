@@ -2,7 +2,6 @@ import axios from 'axios';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { supabase, isSupabaseConfigured } from '../config/supabase.js';
 import { validateUrlForSsrf } from './security/ssrfValidator.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -256,21 +255,18 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Fetches PageSpeed telemetry data.
- * Checks the database cache first (15-minute threshold) before querying the Google API.
  * Uses a 60-second timeout, exponential backoff retries for 429, single retry for timeout,
  * and skips private/local targets gracefully.
  *
  * @param url The target website URL
- * @param forceSkipApi If true, skip calling the Google API and only use cache or return null
+ * @param forceSkipApi If true, skip calling the Google API
  */
 export const getPageSpeedTelemetry = async (
   url: string,
-  forceSkipApi: boolean = false
+  forceSkipApi: boolean = false,
+  device: 'mobile' | 'desktop' = 'desktop'
 ): Promise<IPageSpeedData | null> => {
   const cleanUrl = normalizeUrlForApi(url);
-  const domain = getNormalizedDomain(url);
-  const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
-
   // 1. Guard against non-public URLs (localhost, private subnets, cloud metadata)
   if (!isPubliclyReachableUrl(cleanUrl)) {
     console.log(`[PageSpeed Service]: Target is a local or private address. Skipping Google PageSpeed API for: ${cleanUrl}`);
@@ -292,54 +288,10 @@ export const getPageSpeedTelemetry = async (
     };
   }
 
-  console.log(`[PageSpeed Service]: Checking DB cache for domain: ${domain}`);
-
+  // Each audit needs a fresh measurement for the exact URL and device.
   try {
-    // 2. Check database cache in Supabase
-    let cachedReport: any = null;
-    if (isSupabaseConfigured()) {
-      const { data } = await supabase
-        .from('reports')
-        .select('*')
-        .eq('url', domain)
-        .not('page_speed', 'is', null)
-        .gte('created_at', fifteenMinutesAgo.toISOString())
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      cachedReport = data;
-    }
-
-    const cachedTelemetry = cachedReport ? (cachedReport.page_speed || cachedReport.pageSpeed) : null;
-
-    if (cachedTelemetry && cachedTelemetry.metrics) {
-      console.log(`[PageSpeed Service]: Cache HIT. Reusing telemetry from report created at: ${cachedReport.created_at || cachedReport.createdAt}`);
-      return {
-        status: 'SUCCESS',
-        available: true,
-        performance: cachedTelemetry.performance ?? 0,
-        accessibility: cachedTelemetry.accessibility ?? 0,
-        seo: cachedTelemetry.seo ?? 0,
-        bestPractices: cachedTelemetry.bestPractices ?? 0,
-        metrics: {
-          lcp: cachedTelemetry.metrics?.lcp ?? 'N/A',
-          fcp: cachedTelemetry.metrics?.fcp ?? 'N/A',
-          inp: cachedTelemetry.metrics?.inp ?? 'N/A',
-          tbt: cachedTelemetry.metrics?.tbt ?? 'N/A',
-          cls: cachedTelemetry.metrics?.cls ?? 'N/A',
-          ttfb: cachedTelemetry.metrics?.ttfb ?? 'N/A',
-          speedIndex: cachedTelemetry.metrics?.speedIndex ?? 'N/A'
-        },
-        lighthouseScoreBreakdown: cachedTelemetry.lighthouseScoreBreakdown,
-        tbtDetails: cachedTelemetry.tbtDetails,
-        cachedFrom: cachedReport.created_at || cachedReport.createdAt
-      };
-    }
-
-    // 3. If requested to skip API (e.g. from checkbox toggle) and cache missed
     if (forceSkipApi) {
-      console.log(`[PageSpeed Service]: Cache MISS. Skip API flag is set. Returning UNAVAILABLE.`);
+      console.log(`[PageSpeed Service]: Skip API flag is set. Returning UNAVAILABLE.`);
       return {
         status: 'UNAVAILABLE',
         error: 'PageSpeed API was skipped by user request or configuration flag.',
@@ -358,7 +310,7 @@ export const getPageSpeedTelemetry = async (
     const searchParams = new URLSearchParams();
     searchParams.append('url', cleanUrl);
     ['performance', 'accessibility', 'seo', 'best-practices'].forEach((c) => searchParams.append('category', c));
-    searchParams.append('strategy', 'mobile');
+    searchParams.append('strategy', device);
     if (apiKey) {
       searchParams.append('key', apiKey);
     }

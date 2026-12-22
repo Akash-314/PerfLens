@@ -1,6 +1,7 @@
+import { supportEmail } from '../config/contact';
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Mail, MessageSquare, ExternalLink, BookOpen, Send, CheckCircle2 } from 'lucide-react';
+import { Mail, MessageSquare, ExternalLink, BookOpen, Send } from 'lucide-react';
 
 export const Support: React.FC = () => {
   const { addToast } = useApp();
@@ -13,9 +14,9 @@ export const Support: React.FC = () => {
       addToast('Please fill in the subject and message so we can help.', 'warning');
       return;
     }
-    addToast('Message received! We will be in touch soon to help you out.', 'success');
-    setSubject('');
-    setMsg('');
+    window.location.href = 'mailto:' + supportEmail + '?subject=' + encodeURIComponent(subject.trim()) +
+      '&body=' + encodeURIComponent(msg.trim());
+    addToast('Send the draft in your email app. If it did not open, use the address below.', 'info');
   };
 
   return (
@@ -30,7 +31,7 @@ export const Support: React.FC = () => {
         </p>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '20px' }}>
+      <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '20px' }}>
         {/* Support Request Form */}
         <div>
           <form onSubmit={handleSubmitTicket} className="gh-box" style={{ padding: 0, overflow: 'hidden' }}>
@@ -70,7 +71,7 @@ export const Support: React.FC = () => {
               <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '8px' }}>
                 <button type="submit" className="btn btn-primary" style={{ gap: '6px' }}>
                   <Send size={13} />
-                  <span>Send message</span>
+                  <span>Open email draft</span>
                 </button>
               </div>
             </div>
@@ -167,16 +168,12 @@ export const Support: React.FC = () => {
                   Email Support
                 </div>
                 <a
-                  href="mailto:support@perflens.com"
+                  href={'mailto:' + supportEmail}
                   style={{ fontSize: '12px', color: 'var(--color-accent-fg)', textDecoration: 'none' }}
                 >
-                  support@perflens.com
+                  {supportEmail}
                 </a>
               </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '12px', fontSize: '11px', color: 'var(--color-fg-subtle)' }}>
-              <CheckCircle2 size={12} style={{ color: 'var(--color-success-fg)' }} />
-              <span>Typical response time: under 24 hours</span>
             </div>
           </div>
         </div>

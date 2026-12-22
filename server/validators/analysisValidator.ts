@@ -2,10 +2,14 @@ import { body } from 'express-validator';
 import { validateUrlForSsrf, validateUrlSsrfAsync } from '../services/security/ssrfValidator.js';
 
 export const scanValidator = [
+  body('device').optional().isIn(['desktop', 'mobile']).withMessage('Select desktop or mobile.'),
+  body('includePageSpeed').optional().isBoolean({ strict: true }).withMessage('Invalid PageSpeed option.'),
   body('url')
-    .notEmpty()
-    .withMessage('URL target is required')
+    .isString().withMessage('Enter a website URL.').bail()
     .trim()
+    .isLength({ max: 2048 }).withMessage('URL exceeds 2048 characters.').bail()
+    .notEmpty()
+    .withMessage('URL target is required').bail()
     .custom(async (value: string) => {
       const urlToValidate = /^https?:\/\//i.test(value) ? value : 'https://' + value;
 

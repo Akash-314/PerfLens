@@ -156,7 +156,7 @@ export const exportReportPdf = async (
       const pdfBuffer = await pdfService.generateReportPdf(report);
       
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="perflens-report-${report.url}.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="perflens-report-${report.id}.pdf"`);
       res.send(pdfBuffer);
     } catch (error: any) {
       if (error.message === 'Invalid ID') {

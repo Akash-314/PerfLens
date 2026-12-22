@@ -27,6 +27,12 @@ async function verify() {
 
     const { error: compError } = await supabase.from('saved_comparisons').select('*').limit(1);
     console.log('saved_comparisons table:', compError ? `❌ FAILED: ${compError.message}` : '✅ OK (Table exists)');
+
+    const { error: aiConfigError } = await supabase.from('user_ai_configs').select('*').limit(1);
+    console.log('user_ai_configs table:', aiConfigError ? `❌ FAILED: ${aiConfigError.message}` : '✅ OK (Table exists)');
+
+    const { error: aiUsageError } = await supabase.from('user_ai_usages').select('*').limit(1);
+    console.log('user_ai_usages table:', aiUsageError ? `❌ FAILED: ${aiUsageError.message}` : '✅ OK (Table exists)');
   } catch (err: any) {
     console.error('Fatal Test Exception:', err.message);
   }

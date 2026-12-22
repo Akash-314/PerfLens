@@ -12,6 +12,11 @@ import { analyzeImages } from '../imageAnalyzer/index.js';
 import { analyzeCSS } from '../cssAnalyzer/index.js';
 import { analyzeJavaScript } from '../jsAnalyzer/index.js';
 
+export function scanStatus(browser: boolean, pageSpeed: boolean, requested: boolean) {
+  if (browser && (!requested || pageSpeed)) return 'success';
+  return browser || (requested && pageSpeed) ? 'partial_success' : 'failed';
+}
+
 class ReportGenerator {
   /**
    * Orchestrate all crawlers, PageSpeed audits and sub-analyzer modules.
@@ -22,7 +27,7 @@ class ReportGenerator {
    * @param {boolean} includePageSpeed - If true, fetch PageSpeed Insights telemetry
    * @returns {Promise<object>} - Fully populated Report object properties
    */
-  async generate(url: string, ownerId: string | null = null, includePageSpeed: boolean = true) {
+  async generate(url: string, ownerId: string | null = null, includePageSpeed: boolean = true, device: 'mobile' | 'desktop' = 'desktop') {
     console.log(`[Report Generator]: Initiating orchestrator pipelines for: ${url} (includePageSpeed: ${includePageSpeed})`);
     
     let pageSpeedTelemetry: any = null;
@@ -30,8 +35,8 @@ class ReportGenerator {
 
     try {
       const [psResult, crawlResult] = await Promise.all([
-        getPageSpeedTelemetry(url, !includePageSpeed),
-        analyzeWebsiteWithPuppeteer(url).catch(err => {
+        getPageSpeedTelemetry(url, !includePageSpeed, device),
+        analyzeWebsiteWithPuppeteer(url, device).catch(err => {
           console.error(`[Report Generator]: Puppeteer crawl failed internally - ${err.message}`);
           return {
             success: false,
@@ -680,9 +685,10 @@ class ReportGenerator {
     };
 
     return {
-      url: url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0].toLowerCase(),
+      url,
+      metadata: { device, includePageSpeed, viewport: crawlData.metadata?.viewport },
       version: '2.0',
-      status: (crawlData.success ?? true) ? 'success' : 'partial_success',
+      status: scanStatus(analysisSources.puppeteerRuntime, isPageSpeedSuccess, includePageSpeed),
       duration: 0,
       createdAt: new Date(),
       scores,

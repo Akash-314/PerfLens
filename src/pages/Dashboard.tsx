@@ -1,3 +1,4 @@
+import { comparableRuns } from '../utils/reportHistory';
 import React, { useState } from 'react';
 import { useApp, type Report } from '../context/AppContext';
 import {
@@ -62,7 +63,7 @@ export const Dashboard: React.FC = () => {
   // Determine time-of-day greeting
   const hour = new Date().getHours();
   const timeGreeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  const displayName = user?.name || getUserNameFromEmail(user?.email || 'Akash-314');
+  const displayName = user?.name || getUserNameFromEmail(user?.email || 'User');
 
   // Loading state
   if (loading) {
@@ -73,7 +74,7 @@ export const Dashboard: React.FC = () => {
           <div className="skeleton-shimmer" style={{ height: '16px', width: '400px' }} />
         </div>
         <div className="skeleton-shimmer" style={{ height: '140px', marginBottom: '24px', borderRadius: '6px' }} />
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
+        <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
           <div className="skeleton-shimmer" style={{ height: '320px', borderRadius: '6px' }} />
           <div className="skeleton-shimmer" style={{ height: '320px', borderRadius: '6px' }} />
         </div>
@@ -105,7 +106,8 @@ export const Dashboard: React.FC = () => {
   const latestReport = reports[0];
 
   // Trend Recharts Data
-  const trendData = reports
+  const runs = comparableRuns(reports);
+  const trendData = runs
     .slice(0, 10)
     .reverse()
     .map((r) => ({
@@ -116,8 +118,8 @@ export const Dashboard: React.FC = () => {
   // Trend Diff
   let trendHeadline = 'Consistent performance across recent scans.';
   let trendIcon = <Minus size={14} style={{ color: 'var(--color-fg-subtle)' }} />;
-  if (reports.length > 1) {
-    const diff = reports[0].scores.overall - reports[1].scores.overall;
+  if (runs.length > 1) {
+    const diff = runs[0].scores.overall - runs[1].scores.overall;
     if (diff > 0) {
       trendHeadline = `+${diff} points improvement since last scan.`;
       trendIcon = <TrendingUp size={14} style={{ color: 'var(--color-success-fg)' }} />;
@@ -267,7 +269,7 @@ export const Dashboard: React.FC = () => {
       </div>
 
       {/* GitHub Dashboard Two-Column Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(300px, 1fr)', gap: '24px' }}>
+      <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(300px, 1fr)', gap: '24px' }}>
         {/* Left Column: Your websites & Things worth fixing */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
           {/* Section: Your websites (GitHub Repositories List Style) */}
@@ -451,7 +453,7 @@ export const Dashboard: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
                 <div>
                   <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-fg-default)' }}>
-                    Website health trends
+                    Health history · {runs[0]?.url} · {runs[0]?.device}
                   </h3>
                   <p style={{ fontSize: '12px', color: 'var(--color-fg-muted)', marginTop: '2px' }}>
                     Historical score trajectory across audits.

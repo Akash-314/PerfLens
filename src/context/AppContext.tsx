@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { projectReports, readRoute, reportHash } from '../utils/reportHistory';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useEffectEvent } from 'react';
 import type { User } from '../services/auth/auth.types';
 import { authService } from '../services/auth/auth.service';
 import { getUserNameFromEmail } from '../services/auth/auth.helpers';
@@ -96,6 +97,11 @@ export interface ResourceItem {
 export interface Report {
   id: string;
   url: string;
+  createdMs?: number;
+  device?: 'mobile' | 'desktop';
+  includePageSpeed?: boolean;
+  status?: string;
+  persisted?: boolean;
   timestamp: string;
   scores: {
     overall: number;
@@ -318,13 +324,19 @@ interface AppContextType {
   setSidebarCollapsed: (collapsed: boolean) => void;
   globalSearchOpen: boolean;
   setGlobalSearchOpen: (open: boolean) => void;
-  startAnalysis: (url: string, includePageSpeed?: boolean) => void;
+  startAnalysis: (url: string, includePageSpeed?: boolean, device?: 'desktop' | 'mobile') => void;
   scanningUrl: string;
-  scanProgress: { step: number; title: string; status: 'pending' | 'scanning' | 'done' }[];
-  scanLogs: string[];
+  pendingUrl: string;
+  setPendingUrl: (url: string) => void;
+  scanStarted: number;
+  stopWaiting: () => void;
+  retrySave: (report: Report) => Promise<void>;
+  copyReportLink: (report: Report) => Promise<void>;
+  mobileOpen: boolean;
+  setMobileOpen: (open: boolean) => void;
   runComparison: (url1: string, url2: string) => void;
   comparedReports: { report1: Report; report2: Report } | null;
-  addProject: (name: string, websites: string[]) => void;
+  addProject: (name: string, websites: string[]) => Promise<boolean>;
   deleteReport: (id: string) => Promise<void>;
   loading: boolean;
   error: string | null;
@@ -660,6 +672,11 @@ const mapBackendReportToFrontend = (r: any): Report => {
   return {
     id: r._id || r.id,
     url: r.url,
+    createdMs: Date.parse(r.createdAt || r.created_at || r.timestamp) || 0,
+    device: r.metadata?.device,
+    includePageSpeed: r.metadata?.includePageSpeed,
+    persisted: r.persisted !== false,
+    status: r.status,
     timestamp: new Date(r.createdAt || r.timestamp || Date.now()).toLocaleString(),
     scores: {
       overall,
@@ -683,12 +700,69 @@ const mapBackendReportToFrontend = (r: any): Report => {
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentTab, setCurrentTab] = useState<string>('landing');
+  const [currentTab, changeTab] = useState(() => readRoute(location.hash).tab);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingUrl, setPendingUrl] = useState('');
+  const [scanStarted, setScanStarted] = useState(0);
+  const unsaved = useRef(new Map<string, unknown>());
+  const saving = useRef(new Set<string>());
+  const controller = useRef<AbortController | null>(null);
+  const requestedId = useRef(readRoute(location.hash).id);
+  const selectedId = useRef<string | undefined>(undefined);
+  const tabRef = useRef(currentTab);
+  const sessionVersion = useRef(0);
   const [profileTab, setProfileTab] = useState<'account' | 'ai' | 'scanning' | 'advanced'>('account');
   const [reports, setReports] = useState<Report[]>([]);
-  const [currentReport, setCurrentReport] = useState<Report | null>(null);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [activeProject, setActiveProject] = useState<Project | null>(null);
+  const [currentReport, selectReport] = useState<Report | null>(null);
+  const setCurrentReport = (report: Report | null) => {
+    selectedId.current = report?.id;
+    selectReport(report);
+  };
+  const [rawProjects, setProjects] = useState<Project[]>([]);
+  const [selectedProject, setActiveProject] = useState<Project | null>(null);
+  const projects = useMemo(() => rawProjects.map(project => {
+    const runs = projectReports(reports, project.websites);
+    const complete = runs.filter(r => r.status === 'success');
+    return { ...project, reportsCount: runs.length,
+      avgScore: complete.length ? Math.round(complete.reduce((sum, r) => sum + r.scores.overall, 0) / complete.length) : 0,
+      activity: runs.slice(0, 5).map(r => ({ time: r.timestamp, event: 'Checked ' + r.url, user: 'You' }))
+    };
+  }), [rawProjects, reports]);
+  const activeProject = projects.find(p => p.id === selectedProject?.id) ?? null;
+  const setCurrentTab = (tab: string, replace = false) => {
+    if (tab !== 'login' && tab !== 'register') requestedId.current = undefined;
+    const id = tab === 'results' ? selectedId.current : undefined;
+    const hash = id ? reportHash(id) : '#/' + tab;
+    if (location.hash !== hash) {
+      if (replace) history.replaceState(null, '', hash);
+      else history.pushState(null, '', hash);
+    }
+    tabRef.current = tab;
+    changeTab(tab);
+    setMobileOpen(false);
+  };
+
+  useEffect(() => {
+    const navigate = () => {
+      const route = readRoute(location.hash);
+      requestedId.current = route.id;
+      if (route.id) setCurrentReport(reports.find(r => r.id === route.id) ?? null);
+      tabRef.current = route.tab;
+      changeTab(route.tab);
+      setMobileOpen(false);
+    };
+    window.addEventListener('popstate', navigate);
+    return () => window.removeEventListener('popstate', navigate);
+  }, [reports]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [mobileOpen]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -703,20 +777,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
 
-  const [scanProgress, setScanProgress] = useState<
-    { step: number; title: string; status: 'pending' | 'scanning' | 'done' }[]
-  >([
-    { step: 1, title: 'Connecting to host', status: 'pending' },
-    { step: 2, title: 'Collecting styles, images, and bundles', status: 'pending' },
-    { step: 3, title: 'Analyzing static asset payload overhead', status: 'pending' },
-    { step: 4, title: 'Generating Core Web Vitals telemetry', status: 'pending' },
-    { step: 5, title: 'Synthesizing AI architectural advice', status: 'pending' }
-  ]);
-  const [scanLogs, setScanLogs] = useState<string[]>([]);
-
   const addToast = (message: string, type: 'success' | 'warning' | 'error' | 'info' = 'success') => {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { id, message, type }]);
+  };
+
+  const copyReportLink = async (report: Report) => {
+    if (report.persisted === false) return addToast('Export a PDF to keep this unsaved report.', 'warning');
+    try {
+      await navigator.clipboard.writeText(new URL(reportHash(report.id), location.href).href);
+      addToast('Private link copied. Only your account can open it.');
+    } catch {
+      addToast('Could not copy the link. Check clipboard permissions.', 'error');
+    }
   };
 
   const removeToast = (id: string) => {
@@ -735,14 +808,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Handle global key shortcut Ctrl+K / Cmd+K
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      if (!isAuthenticated) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input, textarea, select'))) return;
+      if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key === 'k')) {
         e.preventDefault();
         setGlobalSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isAuthenticated]);
 
   const getAuthHeaders = (): Record<string, string> => {
     const token = localStorage.getItem('perflens_token');
@@ -756,79 +831,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /**
    * Load user specific data (reports & projects) from backend APIs
    */
-  const loadUserData = async (token: string) => {
+  const loadUserData = async (token: string, newSession = false) => {
+    const version = sessionVersion.current;
     setLoading(true);
     setError(null);
     try {
-      const repRes = await fetch(`${API_BASE}/reports`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      
-      if (repRes.status === 401) {
-        logout();
-        return;
-      }
-
-      const repJson = await repRes.json();
-      let mappedReports: Report[] = [];
-      if (repJson.success) {
-        mappedReports = repJson.data.map((r: any) => mapBackendReportToFrontend(r));
-        setReports(mappedReports);
-        if (mappedReports.length > 0) {
-          setCurrentReport(mappedReports[0]);
-        } else {
-          setCurrentReport(null);
-        }
-      }
-
-      const projRes = await fetch(`${API_BASE}/projects`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const projJson = await projRes.json();
-      if (projJson.success) {
-        const mappedProjs = projJson.data.map((p: any) => {
-          const projWebs = p.websites || [];
-          const projReports = mappedReports.filter(r => 
-            projWebs.some((w: string) => r.url.toLowerCase().includes(w.replace(/^(https?:\/\/)?(www\.)?/, '').toLowerCase()))
-          );
-          const totalScore = projReports.reduce((acc, r) => acc + (r.scores?.overall || 0), 0);
-          const avgScore = projReports.length > 0 ? Math.round(totalScore / projReports.length) : 0;
-
-          return {
-            id: p._id,
-            name: p.name,
-            websites: p.websites,
-            team: p.team || ['You (Owner)'],
-            reportsCount: projReports.length,
-            avgScore: avgScore,
-            activity: [
-              { time: 'Active', event: 'Workspace loaded from database', user: 'PerfLens API' }
-            ]
-          };
-        });
-        setProjects(mappedProjs);
-        if (mappedProjs.length > 0) {
-          setActiveProject(mappedProjs[0]);
-        } else {
-          setActiveProject(null);
-        }
-      }
-    } catch (e: any) {
-      console.error('Error fetching backend profiles.', e);
-      setError(e.message || 'Connection failure to API server.');
+      const headers = { Authorization: 'Bearer ' + token };
+      const [repRes, projRes] = await Promise.all([
+        fetch(API_BASE + '/reports', { headers }),
+        fetch(API_BASE + '/projects', { headers })
+      ]);
+      if (version !== sessionVersion.current) return;
+      if (repRes.status === 401 || projRes.status === 401) return logout();
+      const [repJson, projJson] = await Promise.all([repRes.json(), projRes.json()]);
+      if (version !== sessionVersion.current) return;
+      if (!repJson.success || !projJson.success) throw new Error('Workspace data unavailable');
+      const saved: Report[] = repJson.data.map(mapBackendReportToFrontend);
+      const mapped = newSession ? saved : [...reports.filter(r => r.persisted === false), ...saved];
+      setReports(mapped);
+      const id = requestedId.current ?? selectedId.current;
+      setCurrentReport(id ? mapped.find(r => r.id === id) ?? null : mapped[0] ?? null);
+      if (tabRef.current === 'results') requestedId.current = undefined;
+      const list = projJson.data.map((p: any) => ({
+        id: p._id ?? p.id, name: p.name, websites: p.websites ?? [], team: p.team ?? ['You (Owner)']
+      }));
+      setProjects(list);
+      setActiveProject(list.find((p: Project) => p.id === selectedProject?.id) ?? list[0] ?? null);
+    } catch {
+      if (version === sessionVersion.current) setError('Unable to load reports and projects. Please retry.');
+    } finally {
+      if (version === sessionVersion.current) setLoading(false);
     }
-    setLoading(false);
   };
 
   /**
    * Restores session on app startup
    */
   const restoreSession = async () => {
+    setError(null);
+    const version = ++sessionVersion.current;
     setAuthLoading(true);
     const token = localStorage.getItem('perflens_token');
     if (token) {
       try {
         const res = await authService.getMe(token);
+        if (version !== sessionVersion.current) return;
         if (res.success && res.data) {
           const email = res.data.email;
           const role = res.data.role;
@@ -839,9 +886,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else {
           logout();
         }
-      } catch (err) {
-        console.error('Session verification failed:', err);
-        logout();
+      } catch {
+        if (version === sessionVersion.current) setError('Could not verify your session. Retry when connected.');
       }
     } else {
       setIsAuthenticated(false);
@@ -858,12 +904,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await authService.login(email, pass);
       if (res.success && res.data) {
         const token = res.data.token;
+        resetWorkspace();
         localStorage.setItem('perflens_token', token);
         const name = getUserNameFromEmail(res.data.email);
         setUser({ email: res.data.email, role: res.data.role, name });
         setIsAuthenticated(true);
-        await loadUserData(token);
-        setCurrentTab('dashboard');
+        await loadUserData(token, true);
+        if (localStorage.getItem('perflens_token') !== token) {
+          setAuthLoading(false);
+          return false;
+        }
+        setCurrentTab(requestedId.current ? 'results' : pendingUrl ? 'analyze' : 'dashboard');
+        requestedId.current = undefined;
         addToast('Sign in successful!', 'success');
         setAuthLoading(false);
         return true;
@@ -886,11 +938,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await authService.register(email, pass, name);
       if (res.success && res.data) {
         const token = res.data.token;
+        resetWorkspace();
         localStorage.setItem('perflens_token', token);
         setUser({ email: res.data.email, role: res.data.role, name });
         setIsAuthenticated(true);
-        await loadUserData(token);
-        setCurrentTab('dashboard');
+        await loadUserData(token, true);
+        if (localStorage.getItem('perflens_token') !== token) {
+          setAuthLoading(false);
+          return false;
+        }
+        setCurrentTab(requestedId.current ? 'results' : pendingUrl ? 'analyze' : 'dashboard');
+        requestedId.current = undefined;
         addToast('Account registered successfully!', 'success');
         setAuthLoading(false);
         return true;
@@ -904,18 +962,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   };
 
-  /**
-   * Sign out session
-   */
-  const logout = () => {
-    localStorage.removeItem('perflens_token');
-    setUser(null);
-    setIsAuthenticated(false);
+  const resetWorkspace = () => {
+    sessionVersion.current++;
+    unsaved.current.clear();
+    controller.current?.abort();
+    controller.current = null;
+    setScanningUrl('');
+    setGlobalSearchOpen(false);
+    setLoading(false);
+    setError(null);
+    setProfileTab('account');
+    setToasts([]);
     setReports([]);
     setCurrentReport(null);
     setProjects([]);
     setActiveProject(null);
     setComparedReports(null);
+  };
+
+  const logout = () => {
+    resetWorkspace();
+    setPendingUrl('');
+    requestedId.current = undefined;
+    setAuthLoading(false);
+    localStorage.removeItem('perflens_token');
+    setUser(null);
+    setIsAuthenticated(false);
     setCurrentTab('login');
     addToast('Signed out successfully.', 'info');
   };
@@ -927,16 +999,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Perform session verification once on startup
+  const verifyInitialSession = useEffectEvent(restoreSession);
   useEffect(() => {
-    restoreSession();
+    void verifyInitialSession();
   }, []);
 
   const addProject = async (name: string, websites: string[]) => {
     const token = localStorage.getItem('perflens_token');
     if (!token) {
       addToast('Session expired. Please log in again.', 'error');
-      return;
+      return false;
     }
 
     try {
@@ -946,32 +1018,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         body: JSON.stringify({ name, websites })
       });
       const json = await res.json();
+      if (localStorage.getItem('perflens_token') !== token) return false;
       if (json.success) {
         const p = json.data;
-        const projReports = reports.filter(r => 
-          websites.some((w: string) => r.url.toLowerCase().includes(w.replace(/^(https?:\/\/)?(www\.)?/, '').toLowerCase()))
-        );
-        const totalScore = projReports.reduce((acc, r) => acc + (r.scores?.overall || 0), 0);
-        const avgScore = projReports.length > 0 ? Math.round(totalScore / projReports.length) : 0;
-
         const newProj: Project = {
-          id: p._id,
-          name: p.name,
-          websites: p.websites,
-          team: p.team || ['You (Owner)'],
-          reportsCount: projReports.length,
-          avgScore: avgScore,
-          activity: [{ time: 'Just now', event: 'Created project container in Database', user: 'You' }]
+          id: p._id ?? p.id, name: p.name, websites: p.websites ?? [], team: p.team ?? ['You (Owner)'],
+          reportsCount: 0, avgScore: 0, activity: []
         };
         setProjects((prev) => [newProj, ...prev]);
         setActiveProject(newProj);
         addToast(`Project "${name}" saved to database.`, 'success');
+        return true;
       } else {
         addToast(json.message || 'Error creating project', 'error');
       }
     } catch {
       addToast('Connection failure to API server', 'error');
     }
+    return false;
   };
 
   const deleteReport = async (id: string) => {
@@ -981,17 +1045,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
+    const forget = () => {
+      unsaved.current.delete(id);
+      setReports(prev => prev.filter(r => r.id !== id));
+      if (currentReport?.id === id) setCurrentReport(null);
+      if (comparedReports?.report1.id === id || comparedReports?.report2.id === id) setComparedReports(null);
+    };
+    if (reports.some(r => r.id === id && r.persisted === false)) return forget();
     try {
       const res = await fetch(`${API_BASE}/reports/${id}`, {
         method: 'DELETE',
         headers: getAuthHeaders()
       });
       const json = await res.json();
+      if (localStorage.getItem('perflens_token') !== token) return;
       if (json.success) {
-        setReports((prev) => prev.filter((r) => r.id !== id));
-        if (currentReport?.id === id) {
-          setCurrentReport(null);
-        }
+        forget();
         addToast('Report deleted successfully.', 'success');
       } else {
         addToast(json.message || 'Error deleting report.', 'error');
@@ -1001,115 +1070,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const startAnalysis = async (url: string, includePageSpeed: boolean = true) => {
-    if (!url) {
-      addToast('Please enter a valid URL', 'error');
-      return;
-    }
-
+  const startAnalysis = async (input: string, includePageSpeed = true, device: 'mobile' | 'desktop' = 'desktop') => {
+    if (controller.current) return addToast('A scan is already running.', 'info');
+    const url = input.trim();
+    if (!url) return addToast('Enter a website URL.', 'error');
+    const request = new AbortController();
+    controller.current = request;
+    setPendingUrl(url);
     setScanningUrl(url);
+    setScanStarted(Date.now());
+    const transient = tabRef.current !== 'analyze';
     setCurrentTab('analyze');
-    setScanLogs([]);
-
-    setScanProgress([
-      { step: 1, title: 'Connecting to your website', status: 'scanning' },
-      { step: 2, title: 'Checking page structure', status: 'pending' },
-      { step: 3, title: 'Checking speed & responsiveness', status: 'pending' },
-      { step: 4, title: 'Checking accessibility', status: 'pending' },
-      { step: 5, title: 'Checking search & sharing', status: 'pending' },
-      { step: 6, title: 'Finding easy improvements', status: 'pending' }
-    ]);
-
-    const logsList = [
-      'Connecting to your server and verifying response...',
-      'Inspecting HTML structure, headings, and images...',
-      'Checking how quickly the page becomes usable...',
-      'Looking for scripts or styles that make the browser work harder...',
-      'Testing readability and color contrast for visitors...',
-      'Checking whether search engines and social links can understand your page...',
-      'Finding the fixes that can make the biggest difference...',
-      'Preparing your friendly website report...'
-    ];
-
-    let logIndex = 0;
-    const logInterval = setInterval(() => {
-      if (logIndex < logsList.length) {
-        setScanLogs((prev) => [...prev, logsList[logIndex]]);
-        logIndex++;
-      }
-    }, 450);
-
-    let currentStepIndex = 0;
-    const progressInterval = setInterval(() => {
-      setScanProgress((prev) => {
-        const next = [...prev];
-        if (currentStepIndex < next.length) {
-          next[currentStepIndex].status = 'done';
-          currentStepIndex++;
-          if (currentStepIndex < next.length) {
-            next[currentStepIndex].status = 'scanning';
-          }
-        }
-        return next;
-      });
-    }, 850);
-
+    const timer = window.setTimeout(() => request.abort(), 210000);
     try {
-      const res = await fetch(`${API_BASE}/analysis/scan`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ url, includePageSpeed })
+      const res = await fetch(API_BASE + '/analysis/scan', {
+        method: 'POST', headers: getAuthHeaders(), signal: request.signal,
+        body: JSON.stringify({ url, includePageSpeed, device })
       });
-      
+      if (controller.current !== request) return;
+      if (res.status === 401) return logout();
       const json = await res.json();
-      
-      clearInterval(logInterval);
-      clearInterval(progressInterval);
-
-      if (json.success) {
-        const newRep = mapBackendReportToFrontend(json.data);
-        setReports((prev) => [newRep, ...prev.filter(r => r.url !== newRep.url)]);
-        setCurrentReport(newRep);
-        
-        setScanProgress((prev) => prev.map((s) => ({ ...s, status: 'done' })));
-        addToast(`Audit completed successfully for ${url}!`, 'success');
-        
-        setTimeout(() => {
-          setCurrentTab('results');
-        }, 300);
-      } else {
-        addToast(json.message || 'Audit scan failed.', 'error');
-        setCurrentTab('analyze');
+      if (controller.current !== request) return;
+      if (!res.ok || !json.success) return addToast(json.message || 'Scan failed. Please retry.', 'error');
+      const report = mapBackendReportToFrontend(json.data);
+      if (!report.persisted) unsaved.current.set(report.id, json.data);
+      setReports(prev => [report, ...prev.filter(r => r.id !== report.id)]);
+      if (tabRef.current === 'analyze') {
+        setCurrentReport(report);
+        setCurrentTab('results', transient);
+      }
+      if (!report.persisted) addToast('Report unsaved. Export a PDF before leaving.', 'warning');
+      else if (report.status === 'partial_success') addToast('Partial scan. Some measurements are unavailable.', 'warning');
+      else addToast('Scan complete. Open Reports to review it.');
+    } catch {
+      if (controller.current !== request) return;
+      addToast(request.signal.aborted ? 'Stopped waiting. Check Reports before retrying.' : 'Scan interrupted. Check your connection and retry.', 'warning');
+    } finally {
+      window.clearTimeout(timer);
+      if (controller.current === request) {
+        controller.current = null;
         setScanningUrl('');
       }
-    } catch {
-      clearInterval(logInterval);
-      clearInterval(progressInterval);
-      addToast('Crawler server unreachable.', 'error');
-      setCurrentTab('analyze');
-      setScanningUrl('');
     }
   };
 
-  const runComparison = (url1: string, url2: string) => {
-    if (!url1 || !url2) {
-      addToast('Please enter both target URLs.', 'error');
-      return;
+  const retrySave = async (report: Report) => {
+    const analysisResult = unsaved.current.get(report.id);
+    if (!analysisResult || saving.current.has(report.id)) return;
+    saving.current.add(report.id);
+    try {
+      const res = await fetch(API_BASE + '/reports', {
+        method: 'POST', headers: getAuthHeaders(),
+        body: JSON.stringify({ url: report.url, analysisResult })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data?.id) throw new Error('Save failed');
+      if (!unsaved.current.delete(report.id)) return;
+      const saved = mapBackendReportToFrontend(json.data);
+      setReports(prev => prev.map(r => r.id === report.id ? saved : r));
+      if (selectedId.current === report.id) {
+        setCurrentReport(saved);
+        if (tabRef.current === 'results') setCurrentTab('results', true);
+      }
+      setComparedReports(null);
+      addToast('Report saved.');
+    } catch {
+      addToast('Could not save the report. Export a PDF to keep a copy.', 'error');
+    } finally {
+      saving.current.delete(report.id);
     }
-    const clean1 = url1.replace(/^(https?:\/\/)?(www\.)?/, '').toLowerCase();
-    const clean2 = url2.replace(/^(https?:\/\/)?(www\.)?/, '').toLowerCase();
+  };
 
-    const r1 = reports.find(r => r.url.toLowerCase().includes(clean1));
-    const r2 = reports.find(r => r.url.toLowerCase().includes(clean2));
-
-    if (!r1) {
-      addToast(`Domain "${url1}" has not been audited yet. Please run a scan first.`, 'warning');
-      return;
-    }
-    if (!r2) {
-      addToast(`Domain "${url2}" has not been audited yet. Please run a scan first.`, 'warning');
-      return;
-    }
+  const runComparison = (id1: string, id2: string) => {
+    const r1 = reports.find(r => r.id === id1);
+    const r2 = reports.find(r => r.id === id2);
+    if (!r1 || !r2 || id1 === id2) return addToast('Select two different scans.', 'warning');
 
     setComparedReports({ report1: r1, report2: r2 });
     addToast('Side-by-side performance audit generated.', 'success');
@@ -1137,8 +1172,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setGlobalSearchOpen,
         startAnalysis,
         scanningUrl,
-        scanProgress,
-        scanLogs,
+        scanStarted,
+        stopWaiting: () => controller.current?.abort(),
+        pendingUrl,
+        setPendingUrl,
+        retrySave,
+        copyReportLink,
+        mobileOpen,
+        setMobileOpen,
         runComparison,
         comparedReports,
         addProject,
